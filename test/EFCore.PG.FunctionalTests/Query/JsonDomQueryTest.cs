@@ -254,6 +254,27 @@ LIMIT 2
 """);
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("NULL")]
+    [InlineData("Null")]
+    [InlineData("")]
+    public void Nested_property_names_requiring_array_quoting(string propertyName)
+    {
+        using var ctx = CreateContext();
+
+        var count = ctx.JsonbEntities.Count(
+            e => e.CustomerElement.GetProperty("Orders")[0].GetProperty(EF.Constant(propertyName)).GetString() == "match");
+
+        Assert.Equal(1, count);
+        AssertSql(
+            $"""
+SELECT count(*)::int
+FROM "JsonbEntities" AS j
+WHERE j."CustomerElement" #>> ARRAY['Orders',0,'{propertyName}']::text[] = 'match'
+""");
+    }
+
     [Fact]
     public void Nested_twice()
     {
@@ -818,6 +839,10 @@ ORDER BY j."Id" NULLS FIRST
     "Orders":
     [
         {
+            "null": "match",
+            "NULL": "match",
+            "Null": "match",
+            "": "match",
             "Price": 5,
             "ShippingAddress": "Moe's address"
         }
