@@ -54,23 +54,5 @@ public class NpgsqlFloatTypeMapping : FloatTypeMapping
     ///     doing so can result in application failures when updating to a new Entity Framework Core release.
     /// </summary>
     protected override string GenerateNonNullSqlLiteral(object value)
-    {
-        var singleValue = Convert.ToSingle(value);
-        if (double.IsNaN(singleValue))
-        {
-            return "'NaN'";
-        }
-
-        if (double.IsPositiveInfinity(singleValue))
-        {
-            return "'Infinity'";
-        }
-
-        if (double.IsNegativeInfinity(singleValue))
-        {
-            return "'-Infinity'";
-        }
-
-        return base.GenerateNonNullSqlLiteral(singleValue);
-    }
+        => $"REAL '{base.GenerateNonNullSqlLiteral(value)}'";
 }

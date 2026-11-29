@@ -18,6 +18,19 @@ public class NpgsqlTypeMappingTest
 {
     #region Numeric
 
+    [Theory]
+    [InlineData(0.1f, "0.1")]
+    [InlineData(float.Epsilon, "1E-45")]
+    [InlineData(float.NaN, "NaN")]
+    [InlineData(float.PositiveInfinity, "Infinity")]
+    [InlineData(float.NegativeInfinity, "-Infinity")]
+    public void GenerateSqlLiteral_returns_real_literal(float value, string text)
+    {
+        var mapping = GetMapping(typeof(float));
+        Assert.Equal($"REAL '{text}'", mapping.GenerateSqlLiteral(value));
+        Assert.Equal(text, mapping.GenerateEmbeddedSqlLiteral(value));
+    }
+
     [Fact]
     public void GenerateSqlLiteral_returns_decimal_literal()
     {
@@ -891,6 +904,16 @@ public class NpgsqlTypeMappingTest
         => Assert.Equal(
             "new NpgsqlTypes.NpgsqlRange<int>(0, false, true, 7, true, false)",
             CodeLiteral(new NpgsqlRange<int>(0, false, true, 7, true, false)));
+
+    [Fact]
+    public void GenerateSqlLiteral_converts_real_range_bounds()
+    {
+        var converter = new ValueConverter<int, float>(v => v / 10f, v => (int)(v * 10));
+        var mapping = NpgsqlRangeTypeMapping.CreatUserDefinedRangeMapping(
+            "floatrange", "floatrange", typeof(NpgsqlRange<int>), GetMapping(typeof(float)).Clone(converter: converter));
+
+        Assert.Equal("'[-0.1,0.2]'::floatrange", mapping.GenerateSqlLiteral(new NpgsqlRange<int>(-1, 2)));
+    }
 
     // Tests for the built-in ranges
 
