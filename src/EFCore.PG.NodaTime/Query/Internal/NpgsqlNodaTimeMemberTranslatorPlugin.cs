@@ -320,8 +320,20 @@ public class NpgsqlNodaTimeMemberTranslator(
     {
         if (instance is PendingZonedDateTimeExpression pendingZonedDateTime)
         {
+            var operand = pendingZonedDateTime.Operand;
+            if (operand.Type == typeof(LocalDateTime))
+            {
+                // Resolve the local time to an instant first, then convert back to local time in the same zone.
+                // This also normalizes skipped local times without depending on the session time zone.
+                operand = _sqlExpressionFactory.AtTimeZone(
+                    operand,
+                    pendingZonedDateTime.TimeZoneId,
+                    typeof(Instant),
+                    _typeMappingSource.FindMapping(typeof(Instant)));
+            }
+
             instance = _sqlExpressionFactory.AtTimeZone(
-                pendingZonedDateTime.Operand,
+                operand,
                 pendingZonedDateTime.TimeZoneId,
                 typeof(LocalDateTime),
                 _localDateTimeTypeMapping);
