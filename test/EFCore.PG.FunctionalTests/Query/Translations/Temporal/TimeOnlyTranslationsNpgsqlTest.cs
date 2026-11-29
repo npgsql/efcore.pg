@@ -390,9 +390,76 @@ ORDER BY b."Id" NULLS FIRST
             """
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
-WHERE b."TimeOnly" - TIME '03:00:00' = INTERVAL '12:30:10'
+WHERE CAST(b."TimeOnly" - TIME '03:00:00' AS time without time zone)::interval = INTERVAL '12:30:10'
 """);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public virtual async Task Subtract_across_midnight(bool async)
+    {
+        const string valuesSql = """
+SELECT * FROM (VALUES
+    (1, TIME '00:30', TIME '23:00'),
+    (2, TIME '22:59:59.999999', TIME '23:00'),
+    (3, TIME '23:00', TIME '23:00'),
+    (4, TIME '23:30', TIME '23:00'),
+    (5, NULL, TIME '23:00'),
+    (6, TIME '23:00', NULL)
+) AS t("Id", "End", "Start")
+""";
+        await using var context = Fixture.CreateContext();
+        var query = context.Database.SqlQueryRaw<TimePair>(valuesSql)
+            .OrderBy(t => t.Id)
+            .Select(t => t.End - t.Start);
+
+        TimeSpan?[] expected =
+        [
+            TimeSpan.FromMinutes(90), TimeSpan.FromDays(1) - TimeSpan.FromMicroseconds(1),
+            TimeSpan.Zero, TimeSpan.FromMinutes(30), null, null
+        ];
+        Assert.Equal(expected, async ? await query.ToArrayAsync() : query.ToArray());
+        AssertSql(
+            """
+SELECT CAST(m."End" - m."Start" AS time without time zone)::interval
+FROM (
+    SELECT * FROM (VALUES
+        (1, TIME '00:30', TIME '23:00'),
+        (2, TIME '22:59:59.999999', TIME '23:00'),
+        (3, TIME '23:00', TIME '23:00'),
+        (4, TIME '23:30', TIME '23:00'),
+        (5, NULL, TIME '23:00'),
+        (6, TIME '23:00', NULL)
+    ) AS t("Id", "End", "Start")
+) AS m
+ORDER BY m."Id" NULLS FIRST
+""");
+    }
+
+    [Fact]
+    public async Task Subtract_from_nullable_scalar()
+    {
+        await using var context = Fixture.CreateContext();
+        var start = new TimeOnly(23, 0);
+        var result = await context.Database.SqlQueryRaw<TimeOnly?>("SELECT TIME '00:30' AS \"Value\"")
+            .Select(time => time - start)
+            .SingleAsync();
+
+        Assert.Equal(TimeSpan.FromMinutes(90), result);
+        AssertSql(
+            """
+@start='23:00' (Nullable = true) (DbType = Time)
+
+SELECT CAST(s."Value" - @start AS time without time zone)::interval
+FROM (
+    SELECT TIME '00:30' AS "Value"
+) AS s
+LIMIT 2
+""");
+    }
+
+    private sealed record TimePair(int Id, TimeOnly? End, TimeOnly? Start);
 
     public override async Task FromDateTime_compared_to_property()
     {
