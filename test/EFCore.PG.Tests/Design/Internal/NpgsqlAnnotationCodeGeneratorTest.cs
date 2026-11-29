@@ -318,12 +318,14 @@ public class NpgsqlAnnotationCodeGeneratorTest
         Assert.Collection(result.Arguments, name => Assert.Equal("postgis", name));
     }
 
-    [ConditionalFact]
-    public void Extension_with_schema()
+    [ConditionalTheory]
+    [InlineData("public")]
+    [InlineData("some_schema")]
+    public void Extension_with_schema(string schema)
     {
         var generator = CreateGenerator();
         var modelBuilder = new ModelBuilder(NpgsqlConventionSetBuilder.Build());
-        modelBuilder.HasPostgresExtension("some_schema", "postgis");
+        modelBuilder.HasPostgresExtension(schema, "postgis");
 
         var model = (IModel)modelBuilder.Model;
         var annotations = model.GetAnnotations().ToDictionary(a => a.Name, a => a);
@@ -332,7 +334,7 @@ public class NpgsqlAnnotationCodeGeneratorTest
 
         Assert.Collection(
             result.Arguments,
-            schema => Assert.Equal("some_schema", schema),
+            actualSchema => Assert.Equal(schema, actualSchema),
             name => Assert.Equal("postgis", name));
     }
 
