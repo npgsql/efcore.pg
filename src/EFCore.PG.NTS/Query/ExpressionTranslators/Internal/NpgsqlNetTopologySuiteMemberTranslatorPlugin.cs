@@ -182,7 +182,7 @@ public class NpgsqlGeometryMemberTranslator : IMemberTranslator
             nameof(Geometry.Length) => Function("ST_Length", [instance], typeof(double)),
             nameof(Geometry.NumGeometries) => Function("ST_NumGeometries", [instance], typeof(int)),
             nameof(Polygon.NumInteriorRings) => Function("ST_NumInteriorRings", [instance], typeof(int)),
-            nameof(Geometry.NumPoints) => Function("ST_NumPoints", [instance], typeof(int)),
+            nameof(Geometry.NumPoints) => Function("ST_NPoints", [instance], typeof(int)),
             nameof(Geometry.PointOnSurface) => Function("ST_PointOnSurface", [instance], typeof(Geometry), ResultGeometryMapping()),
             nameof(Geometry.InteriorPoint) => Function("ST_PointOnSurface", [instance], typeof(Geometry), ResultGeometryMapping()),
             nameof(Geometry.SRID) => Function("ST_SRID", [instance], typeof(int)),
