@@ -11,7 +11,7 @@ public class NpgsqlFloatTypeTest(NpgsqlFloatTypeTest.FloatTypeFixture fixture, I
             """
 SELECT t."Id", t."ArrayValue", t."OtherValue", t."Value"
 FROM "TypeEntity" AS t
-WHERE t."Value" = 30.5
+WHERE t."Value" = REAL '0.1'
 LIMIT 2
 """);
     }
@@ -23,7 +23,7 @@ LIMIT 2
 
         AssertSql(
             """
-@Fixture_Value='30.5'
+@Fixture_Value='0.1'
 
 SELECT t."Id", t."ArrayValue", t."OtherValue", t."Value"
 FROM "TypeEntity" AS t
@@ -54,7 +54,7 @@ WHERE "Id" = @p1;
 
         AssertSql(
             """
-@Fixture_Value='30.5'
+@Fixture_Value='0.1'
 
 SELECT j."Id", j."OtherValue", j."Value", j."JsonContainer"
 FROM "JsonTypeEntity" AS j
@@ -97,7 +97,7 @@ SET "JsonContainer" = jsonb_set_lax(j."JsonContainer", '{Value}', to_jsonb(@Fixt
         AssertSql(
             """
 UPDATE "JsonTypeEntity" AS j
-SET "JsonContainer" = jsonb_set_lax(j."JsonContainer", '{Value}', to_jsonb(30::real))
+SET "JsonContainer" = jsonb_set_lax(j."JsonContainer", '{Value}', to_jsonb(REAL '30'::real))
 """);
     }
 
@@ -127,7 +127,7 @@ SET "JsonContainer" = jsonb_set_lax(j."JsonContainer", '{Value}', to_jsonb(j."Ot
 
     public class FloatTypeFixture : NpgsqlTypeFixture<float>
     {
-        public override float Value { get; } = 30.5f;
+        public override float Value { get; } = 0.1f;
         public override float OtherValue { get; } = 30f;
     }
 
@@ -137,7 +137,7 @@ SET "JsonContainer" = jsonb_set_lax(j."JsonContainer", '{Value}', to_jsonb(j."Ot
 
         AssertSql(
             """
-@value='30.5'
+@value='0.1'
 
 SELECT t."Id", t."ArrayValue", t."OtherValue", t."Value"
 FROM "TypeEntity" AS t
