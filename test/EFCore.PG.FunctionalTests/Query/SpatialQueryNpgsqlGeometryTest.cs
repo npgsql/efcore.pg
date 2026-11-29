@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore.TestModels.SpatialModel;
 using NetTopologySuite.Geometries;
 using NetTopologySuite.Geometries.Utilities;
 using NetTopologySuite.LinearReferencing;
+using NetTopologySuite.Operation.Buffer;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace Microsoft.EntityFrameworkCore.Query;
@@ -84,6 +85,92 @@ FROM "PolygonEntity" AS p
 SELECT p."Id", ST_Buffer(p."Polygon", 1.0, 8) AS "Buffer"
 FROM "PolygonEntity" AS p
 """);
+    }
+
+    [ConditionalFact]
+    public async Task Buffer_with_flat_end_caps()
+    {
+        await using var context = Fixture.CreateContext();
+        var area = await context.Set<LineStringEntity>()
+            .FromSqlRaw("SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS \"LineString\"")
+            .Select(e => e.LineString.Buffer(1, EndCapStyle.Flat).Area)
+            .SingleAsync();
+
+        Assert.Equal(20d, area);
+        AssertSql(
+            """
+SELECT ST_Area(ST_Buffer(m."LineString", 1.0, 'endcap=flat'))
+FROM (
+    SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS "LineString"
+) AS m
+LIMIT 2
+""");
+    }
+
+    [ConditionalTheory]
+    [InlineData(EndCapStyle.Round)]
+    [InlineData(EndCapStyle.Flat)]
+    [InlineData(EndCapStyle.Square)]
+    public async Task Buffer_with_quadrant_segments_and_end_cap_style(EndCapStyle style)
+    {
+        await using var context = Fixture.CreateContext();
+        var segments = 2;
+        var area = await context.Set<LineStringEntity>()
+            .FromSqlRaw("SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS \"LineString\"")
+            .Select(e => e.LineString.Buffer(1, segments, style).Area)
+            .SingleAsync();
+
+        var line = Fixture.GeometryFactory.CreateLineString([new Coordinate(0, 0), new Coordinate(10, 0)]);
+        Assert.Equal(line.Buffer(1, segments, style).Area, area, 10);
+        AssertSql(
+            $"""
+@style='{(int)style}'
+@segments='2'
+
+SELECT ST_Area(ST_Buffer(m."LineString", 1.0, textcat(CASE @style
+    WHEN 1 THEN 'endcap=round quad_segs='
+    WHEN 2 THEN 'endcap=flat quad_segs='
+    WHEN 3 THEN 'endcap=square quad_segs='
+END, @segments::text)))
+FROM (
+    SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS "LineString"
+) AS m
+LIMIT 2
+""");
+    }
+
+    [ConditionalFact]
+    public async Task Buffer_propagates_null_style_and_segment_count()
+    {
+        await using var context = Fixture.CreateContext();
+        var areas = await context.Database.SqlQueryRaw<BufferInput>(
+                """
+                SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS "Line", *
+                FROM (VALUES (NULL::integer, 2), (2, NULL::integer)) AS v("Style", "Segments")
+                """)
+            .Select(e => (double?)e.Line.Buffer(1, e.Segments.Value, e.Style.Value).Area)
+            .ToListAsync();
+
+        Assert.Equal(new double?[] { null, null }, areas);
+        AssertSql(
+            """
+SELECT ST_Area(ST_Buffer(m."Line", 1.0, textcat(CASE m."Style"
+    WHEN 1 THEN 'endcap=round quad_segs='
+    WHEN 2 THEN 'endcap=flat quad_segs='
+    WHEN 3 THEN 'endcap=square quad_segs='
+END, m."Segments"::text)))
+FROM (
+    SELECT ST_GeomFromText('LINESTRING(0 0,10 0)') AS "Line", *
+    FROM (VALUES (NULL::integer, 2), (2, NULL::integer)) AS v("Style", "Segments")
+) AS m
+""");
+    }
+
+    private sealed class BufferInput
+    {
+        public LineString Line { get; set; }
+        public EndCapStyle? Style { get; set; }
+        public int? Segments { get; set; }
     }
 
     public override async Task Centroid(bool async)
