@@ -289,6 +289,96 @@ WHERE n."LocalDateTime" AT TIME ZONE n."TimeZoneId" = @ToInstant
 """);
     }
 
+    public static IEnumerable<object[]> InZoneLenientlyLocalMembersData()
+    {
+        foreach (var async in new[] { false, true })
+        foreach (var timeZoneSource in new[] { "constant", "parameter", "column" })
+        foreach (var sessionTimeZone in new[] { "Etc/UTC", "America/New_York" })
+        foreach (var member in new[] { "Hour", "Date", "LocalDateTime" })
+        foreach (var localDateTime in new[]
+                 {
+                     new LocalDateTime(2026, 6, 15, 0, 30),
+                     new LocalDateTime(2026, 3, 29, 2, 30),
+                     new LocalDateTime(2026, 10, 25, 2, 30)
+                 })
+        {
+            yield return [async, timeZoneSource, sessionTimeZone, localDateTime, member];
+        }
+    }
+
+    [ConditionalTheory]
+    [MemberData(nameof(InZoneLenientlyLocalMembersData))]
+    public async Task InZoneLeniently_local_members(
+        bool async, string timeZoneSource, string sessionTimeZone, LocalDateTime localDateTime, string member)
+    {
+        await using var context = CreateContext();
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(
+            async () =>
+            {
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                await context.Database.ExecuteSqlAsync($"SELECT set_config('TimeZone', {sessionTimeZone}, true)");
+
+                var entity = await context.NodaTimeTypes.SingleAsync();
+                Assert.Equal("Europe/Berlin", entity.TimeZoneId);
+                entity.LocalDateTime = localDateTime;
+                await context.SaveChangesAsync();
+                Fixture.TestSqlLoggerFactory.Clear();
+
+                var timeZone = DateTimeZoneProviders.Tzdb["Europe/Berlin"];
+                IQueryable<ZonedDateTime> query = timeZoneSource switch
+                {
+                    "constant" => context.NodaTimeTypes.Select(
+                        t => t.LocalDateTime.InZoneLeniently(DateTimeZoneProviders.Tzdb["Europe/Berlin"])),
+                    "parameter" => context.NodaTimeTypes.Select(t => t.LocalDateTime.InZoneLeniently(timeZone)),
+                    "column" => context.NodaTimeTypes.Select(
+                        t => t.LocalDateTime.InZoneLeniently(DateTimeZoneProviders.Tzdb[t.TimeZoneId])),
+                    _ => throw new UnreachableException()
+                };
+
+                // Project only the member under test so a LocalDateTime read failure cannot mask Hour or Date results.
+                object result = member switch
+                {
+                    "Hour" => async ? await query.Select(t => t.Hour).SingleAsync() : query.Select(t => t.Hour).Single(),
+                    "Date" => async ? await query.Select(t => t.Date).SingleAsync() : query.Select(t => t.Date).Single(),
+                    "LocalDateTime" => async
+                        ? await query.Select(t => t.LocalDateTime).SingleAsync()
+                        : query.Select(t => t.LocalDateTime).Single(),
+                    _ => throw new UnreachableException()
+                };
+                var expected = localDateTime.InZoneLeniently(timeZone);
+                Assert.Equal(member switch
+                {
+                    "Hour" => (object)expected.Hour,
+                    "Date" => expected.Date,
+                    "LocalDateTime" => expected.LocalDateTime,
+                    _ => throw new UnreachableException()
+                }, result);
+
+                var zoneSql = timeZoneSource switch
+                {
+                    "constant" => "'Europe/Berlin'",
+                    "parameter" => "@timeZone",
+                    "column" => "n.\"TimeZoneId\"",
+                    _ => throw new UnreachableException()
+                };
+                var parameterSql = timeZoneSource == "parameter" ? "@timeZone='Europe/Berlin'\n\n" : "";
+                var localSql = $"(n.\"LocalDateTime\" AT TIME ZONE {zoneSql}) AT TIME ZONE {zoneSql}";
+                var memberSql = member switch
+                {
+                    "Hour" => $"date_part('hour', {localSql})::int",
+                    "Date" => $"CAST({localSql} AS date)",
+                    "LocalDateTime" => localSql,
+                    _ => throw new UnreachableException()
+                };
+                AssertSql(
+                    parameterSql + $"""
+SELECT {memberSql}
+FROM "NodaTimeTypes" AS n
+LIMIT 2
+""");
+            });
+    }
+
     [ConditionalFact]
     public async Task Distance()
     {
