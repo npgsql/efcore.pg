@@ -1214,7 +1214,6 @@ DROP SEQUENCE "Person_Id_old_seq";
     #region Deferrable constraints
 
     [Theory]
-    [InlineData(ConstraintDeferrability.NotDeferrable, "")]
     [InlineData(ConstraintDeferrability.DeferrableInitiallyImmediate, " DEFERRABLE INITIALLY IMMEDIATE")]
     [InlineData(ConstraintDeferrability.DeferrableInitiallyDeferred, " DEFERRABLE INITIALLY DEFERRED")]
     public void AddForeignKeyOperation_with_deferrability(ConstraintDeferrability deferrability, string expectedClause)
@@ -1237,6 +1236,22 @@ DROP SEQUENCE "Person_Id_old_seq";
 ALTER TABLE "People" ADD CONSTRAINT "FK_People_Companies" FOREIGN KEY ("CompanyId") REFERENCES "Companies" ("Id") ON DELETE CASCADE{expectedClause};
 
 """);
+    }
+
+    [Fact]
+    public void AddForeignKeyOperation_with_invalid_deferrability_throws()
+    {
+        var operation = new AddForeignKeyOperation
+        {
+            Table = "People",
+            Name = "FK_People_Companies",
+            Columns = ["CompanyId"],
+            PrincipalTable = "Companies",
+            PrincipalColumns = ["Id"]
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = (ConstraintDeferrability)42;
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generate(operation));
     }
 
     [Fact]

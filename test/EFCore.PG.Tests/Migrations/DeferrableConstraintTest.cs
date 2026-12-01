@@ -3,23 +3,21 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.EntityFrameworkCore.Migrations.Design;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Design.Internal;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata.Conventions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata.Internal;
 
 namespace Npgsql.EntityFrameworkCore.PostgreSQL.Migrations;
 
+// Key deferrability is Npgsql-specific. Foreign key deferrability is Entity Framework Core 12 API, tested there; its PostgreSQL
+// SQL is covered by NpgsqlMigrationsSqlGeneratorTest and MigrationsNpgsqlTest.
 public class DeferrableConstraintTest
 {
     [Fact]
-    public void Fluent_api_sets_deferrability()
+    public void Fluent_api_sets_key_deferrability()
     {
         using var context = new DeferrableContext(
             b =>
             {
-                b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
-                b.Entity<Company>().HasOne(c => c.Ceo).WithOne()
-                    .HasForeignKey<Company>(c => c.CeoId)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
                 b.Entity<Company>().HasAlternateKey(c => c.Code)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
                 b.Entity<Badge>().HasKey(e => e.Number)
@@ -29,89 +27,56 @@ public class DeferrableConstraintTest
 
         Assert.Equal(
             ConstraintDeferrability.DeferrableInitiallyDeferred,
-            model.FindEntityType(typeof(Employee)).GetForeignKeys().Single().GetDeferrability());
-        Assert.Equal(
-            ConstraintDeferrability.DeferrableInitiallyImmediate,
-            model.FindEntityType(typeof(Company)).GetForeignKeys().Single().GetDeferrability());
-        Assert.Equal(
-            ConstraintDeferrability.DeferrableInitiallyDeferred,
             model.FindEntityType(typeof(Company)).FindKey(model.FindEntityType(typeof(Company)).FindProperty(nameof(Company.Code)))
                 .GetDeferrability());
         Assert.Equal(
             ConstraintDeferrability.DeferrableInitiallyImmediate,
             model.FindEntityType(typeof(Badge)).FindPrimaryKey().GetDeferrability());
-        Assert.Equal(
-            ConstraintDeferrability.NotDeferrable,
-            model.FindEntityType(typeof(Company)).FindPrimaryKey().GetDeferrability());
 
         // Like EF's relational annotations of this kind, deferrability is design-time only.
-        var runtimeModel = context.Model;
-        Assert.Null(
-            runtimeModel.FindEntityType(typeof(Employee)).GetForeignKeys().Single()
-                .FindAnnotation(NpgsqlAnnotationNames.Deferrability));
-        Assert.Null(runtimeModel.FindEntityType(typeof(Badge)).FindPrimaryKey().FindAnnotation(NpgsqlAnnotationNames.Deferrability));
+        var runtimeKey = context.Model.FindEntityType(typeof(Badge)).FindPrimaryKey();
+        Assert.Null(runtimeKey.FindAnnotation(NpgsqlAnnotationNames.Deferrability));
+        Assert.Equal(
+            CoreStrings.RuntimeModelMissingData,
+            Assert.Throws<InvalidOperationException>(() => runtimeKey.GetDeferrability()).Message);
     }
 
     [Fact]
-    public void Create_tables_with_deferrable_constraints()
+    public void Convention_api_respects_configuration_source()
+    {
+        var modelBuilder = new ModelBuilder(NpgsqlConventionSetBuilder.Build());
+        var key = (IConventionKey)modelBuilder.Entity<Badge>().HasKey(b => b.Number).Metadata;
+
+        Assert.Same(key.Builder, key.Builder.HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
+        Assert.Equal(ConfigurationSource.Convention, key.GetDeferrabilityConfigurationSource());
+        Assert.Same(
+            key.Builder, key.Builder.HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate, fromDataAnnotation: true));
+        Assert.Equal(ConfigurationSource.DataAnnotation, key.GetDeferrabilityConfigurationSource());
+        Assert.False(key.Builder.CanSetDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
+        Assert.Null(key.Builder.HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
+        Assert.Equal(ConstraintDeferrability.DeferrableInitiallyImmediate, key.GetDeferrability());
+        Assert.Equal(
+            ConstraintDeferrability.DeferrableInitiallyDeferred,
+            key.SetDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred, fromDataAnnotation: true));
+        Assert.Equal(ConstraintDeferrability.DeferrableInitiallyDeferred, key.GetDeferrability());
+    }
+
+    [Fact]
+    public void Create_tables_with_deferrable_keys()
     {
         using var context = new DeferrableContext(
             b =>
             {
-                b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
-                b.Entity<Company>().HasOne(c => c.Ceo).WithOne()
-                    .HasForeignKey<Company>(c => c.CeoId)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
                 b.Entity<Company>().HasAlternateKey(c => c.Code)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
                 b.Entity<Badge>().HasKey(e => e.Number)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
             });
 
-        var sql = GenerateSql(context, source: null);
+        var sql = GenerateSql(context);
 
-        Assert.Contains(
-            """CONSTRAINT "PK_Badges" PRIMARY KEY ("Number") DEFERRABLE INITIALLY IMMEDIATE""", sql);
-        Assert.Contains(
-            """CONSTRAINT "AK_Companies_Code" UNIQUE ("Code") DEFERRABLE INITIALLY DEFERRED""", sql);
-        Assert.Contains(
-            """CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIGN KEY ("CompanyId") REFERENCES "Companies" ("Id") ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED""",
-            sql);
-        Assert.Contains(
-            """ALTER TABLE "Companies" ADD CONSTRAINT "FK_Companies_Employees_CeoId" FOREIGN KEY ("CeoId") REFERENCES "Employees" ("Id") DEFERRABLE INITIALLY IMMEDIATE;""",
-            sql);
-        Assert.Contains("""CONSTRAINT "PK_Companies" PRIMARY KEY ("Id"),""", sql);
-    }
-
-    [Theory]
-    [InlineData(ConstraintDeferrability.NotDeferrable, ConstraintDeferrability.DeferrableInitiallyDeferred, " DEFERRABLE INITIALLY DEFERRED")]
-    [InlineData(ConstraintDeferrability.DeferrableInitiallyDeferred, ConstraintDeferrability.DeferrableInitiallyImmediate, " DEFERRABLE INITIALLY IMMEDIATE")]
-    [InlineData(ConstraintDeferrability.DeferrableInitiallyDeferred, ConstraintDeferrability.NotDeferrable, "")]
-    public void Changing_foreign_key_deferrability_recreates_constraint(
-        ConstraintDeferrability sourceDeferrability,
-        ConstraintDeferrability targetDeferrability,
-        string expectedClause)
-    {
-        using var source = new DeferrableContext(
-            b => b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees).HasDeferrability(sourceDeferrability));
-        using var target = new DeferrableContext(
-            b => b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees).HasDeferrability(targetDeferrability));
-
-        var operations = Diff(source, target);
-
-        Assert.Collection(
-            operations,
-            o => Assert.Equal("FK_Employees_Companies_CompanyId", Assert.IsType<DropForeignKeyOperation>(o).Name),
-            o => Assert.Equal("FK_Employees_Companies_CompanyId", Assert.IsType<AddForeignKeyOperation>(o).Name));
-
-        Assert.Equal(
-            $"""
-ALTER TABLE "Employees" DROP CONSTRAINT "FK_Employees_Companies_CompanyId";
-ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIGN KEY ("CompanyId") REFERENCES "Companies" ("Id") ON DELETE CASCADE{expectedClause};
-
-""".ReplaceLineEndings("\n"),
-            GenerateSql(target, operations));
+        Assert.Contains("""CONSTRAINT "PK_Badges" PRIMARY KEY ("Number") DEFERRABLE INITIALLY IMMEDIATE""", sql);
+        Assert.Contains("""CONSTRAINT "AK_Companies_Code" UNIQUE ("Code") DEFERRABLE INITIALLY DEFERRED""", sql);
     }
 
     [Fact]
@@ -120,8 +85,10 @@ ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIG
         using var source = new DeferrableContext(
             b =>
             {
-                b.Entity<Company>().HasAlternateKey(c => c.Code);
-                b.Entity<Badge>().HasKey(e => e.Number);
+                b.Entity<Company>().HasAlternateKey(c => c.Code)
+                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+                b.Entity<Badge>().HasKey(e => e.Number)
+                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
             });
         using var target = new DeferrableContext(
             b =>
@@ -143,6 +110,17 @@ ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIG
     }
 
     [Fact]
+    public void Unchanged_key_deferrability_produces_no_operations()
+    {
+        using var source = new DeferrableContext(
+            b => b.Entity<Company>().HasAlternateKey(c => c.Code).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
+        using var target = new DeferrableContext(
+            b => b.Entity<Company>().HasAlternateKey(c => c.Code).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
+
+        Assert.Empty(Diff(source, target));
+    }
+
+    [Fact]
     public void Hand_written_migration_operations()
     {
         var migrationBuilder = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
@@ -151,8 +129,7 @@ ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIG
             columns: table => new
             {
                 Id = table.Column<int>(type: "integer", nullable: false),
-                Position = table.Column<int>(type: "integer", nullable: false),
-                ParentId = table.Column<int>(type: "integer", nullable: true)
+                Position = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -160,14 +137,10 @@ ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIG
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
                 table.UniqueConstraint("AK_Slots_Position", x => x.Position)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
-                table.ForeignKey("FK_Slots_Slots_ParentId", x => x.ParentId, "Slots", "Id")
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
             });
         migrationBuilder.AddPrimaryKey("PK_Badges", "Badges", "Number")
             .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
         migrationBuilder.AddUniqueConstraint("AK_Badges_Code", "Badges", "Code")
-            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
-        migrationBuilder.AddForeignKey("FK_Badges_Slots_SlotId", "Badges", "SlotId", "Slots", principalColumn: "Id")
             .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
 
         using var context = new DeferrableContext(_ => { });
@@ -177,42 +150,26 @@ ALTER TABLE "Employees" ADD CONSTRAINT "FK_Employees_Companies_CompanyId" FOREIG
 CREATE TABLE "Slots" (
     "Id" integer NOT NULL,
     "Position" integer NOT NULL,
-    "ParentId" integer,
     CONSTRAINT "PK_Slots" PRIMARY KEY ("Id") DEFERRABLE INITIALLY IMMEDIATE,
-    CONSTRAINT "AK_Slots_Position" UNIQUE ("Position") DEFERRABLE INITIALLY DEFERRED,
-    CONSTRAINT "FK_Slots_Slots_ParentId" FOREIGN KEY ("ParentId") REFERENCES "Slots" ("Id") DEFERRABLE INITIALLY DEFERRED
+    CONSTRAINT "AK_Slots_Position" UNIQUE ("Position") DEFERRABLE INITIALLY DEFERRED
 );
 ALTER TABLE "Badges" ADD CONSTRAINT "PK_Badges" PRIMARY KEY ("Number") DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE "Badges" ADD CONSTRAINT "AK_Badges_Code" UNIQUE ("Code") DEFERRABLE INITIALLY IMMEDIATE;
-ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotId") REFERENCES "Slots" ("Id") DEFERRABLE INITIALLY IMMEDIATE;
 
 """.ReplaceLineEndings("\n"),
             JoinSql(context.GetService<IMigrationsSqlGenerator>().Generate(migrationBuilder.Operations)));
     }
 
     [Fact]
-    public void Unchanged_deferrability_produces_no_operations()
-    {
-        using var source = new DeferrableContext(
-            b => b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
-        using var target = new DeferrableContext(
-            b => b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred));
-
-        Assert.Empty(Diff(source, target));
-    }
-
-    [Fact]
-    public void Migration_code_round_trips_deferrability()
+    public void Migration_code_round_trips_key_deferrability()
     {
         using var context = new DeferrableContext(
             b =>
             {
-                b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
                 b.Entity<Company>().HasAlternateKey(c => c.Code)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+                b.Entity<Badge>().HasKey(e => e.Number)
+                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
             });
         var model = context.GetService<IDesignTimeModel>().Model;
         var operations = context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel());
@@ -230,35 +187,69 @@ ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotI
                 var sql = JoinSql(context.GetService<IMigrationsSqlGenerator>().Generate(migration.UpOperations, targetModel));
 
                 Assert.Equal(GenerateSql(context, operations), sql);
-                Assert.Contains("""ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED""", sql);
                 Assert.Contains("""UNIQUE ("Code") DEFERRABLE INITIALLY IMMEDIATE""", sql);
+                Assert.Contains("""PRIMARY KEY ("Number") DEFERRABLE INITIALLY DEFERRED""", sql);
             });
     }
 
     [Fact]
-    public void Snapshot_round_trips_deferrability()
+    public void Snapshot_round_trips_key_deferrability()
     {
         using var context = new DeferrableContext(
             b =>
             {
-                b.Entity<Employee>().HasOne(e => e.Company).WithMany(c => c.Employees)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
-                b.Entity<Company>().HasOne(c => c.Ceo).WithOne()
-                    .HasForeignKey<Company>(c => c.CeoId)
-                    .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
                 b.Entity<Company>().HasAlternateKey(c => c.Code)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
                 b.Entity<Badge>().HasKey(e => e.Number)
                     .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
             });
+
+        var source = AssertSnapshotRoundTrips(context);
+
+        Assert.Contains(".HasDeferrability(key, ConstraintDeferrability.DeferrableInitiallyImmediate)", source);
+        Assert.Contains(".HasDeferrability(key, ConstraintDeferrability.DeferrableInitiallyDeferred)", source);
+        Assert.DoesNotContain(NpgsqlAnnotationNames.Deferrability, source);
+    }
+
+    [Fact]
+    public void Temporal_key_round_trips_deferrability()
+    {
+        using var context = new DeferrableContext(
+            b => b.Entity<Reservation>().ToTable("Reservations")
+                .HasKey(r => new { r.Id, r.During }).WithoutOverlaps()
+                .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred),
+            postgresVersion: new Version(18, 0));
+
+        Assert.Contains(
+            """CONSTRAINT "PK_Reservations" PRIMARY KEY ("Id", "During" WITHOUT OVERLAPS) DEFERRABLE INITIALLY DEFERRED""",
+            GenerateSql(context));
+        AssertSnapshotRoundTrips(context);
+    }
+
+    [Fact]
+    public void Compiled_model_does_not_have_key_deferrability()
+    {
+        using var context = new DeferrableContext(
+            b => b.Entity<Badge>().HasKey(e => e.Number).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate));
+        using var services = CreateDesignTimeServices(context);
+        var options = new CompiledModelCodeGenerationOptions
+        {
+            ContextType = typeof(DeferrableContext), ModelNamespace = "DeferrableCompiled", Language = "C#"
+        };
+
+        var files = services.GetRequiredService<ICompiledModelCodeGeneratorSelector>().Select(options)
+            .GenerateModel(context.GetService<IDesignTimeModel>().Model, options);
+
+        Assert.NotEmpty(files);
+        Assert.All(files, f => Assert.DoesNotContain(NpgsqlAnnotationNames.Deferrability, f.Code));
+    }
+
+    private static string AssertSnapshotRoundTrips(DbContext context)
+    {
         var model = context.GetService<IDesignTimeModel>().Model;
         using var services = CreateDesignTimeServices(context);
         var source = services.GetRequiredService<IMigrationsCodeGenerator>()
             .GenerateSnapshot("DeferrableSnapshot", typeof(DeferrableContext), "Snapshot", model);
-
-        Assert.Contains(".HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred)", source);
-        Assert.Contains(".HasDeferrability(key, ConstraintDeferrability.DeferrableInitiallyImmediate)", source);
-        Assert.DoesNotContain(NpgsqlAnnotationNames.Deferrability, source);
 
         CompileAndAssert(
             [source], assembly =>
@@ -269,6 +260,8 @@ ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotI
                     context.GetService<IMigrationsModelDiffer>()
                         .GetDifferences(model.GetRelationalModel(), snapshotModel.GetRelationalModel()));
             });
+
+        return source;
     }
 
     private static IReadOnlyList<MigrationOperation> Diff(DbContext source, DbContext target)
@@ -276,11 +269,10 @@ ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotI
             source.GetService<IDesignTimeModel>().Model.GetRelationalModel(),
             target.GetService<IDesignTimeModel>().Model.GetRelationalModel());
 
-    private static string GenerateSql(DbContext context, IReadOnlyList<MigrationOperation> operations = null, DbContext source = null)
+    private static string GenerateSql(DbContext context, IReadOnlyList<MigrationOperation> operations = null)
     {
         var model = context.GetService<IDesignTimeModel>().Model;
-        operations ??= context.GetService<IMigrationsModelDiffer>()
-            .GetDifferences(source?.GetService<IDesignTimeModel>().Model.GetRelationalModel(), model.GetRelationalModel());
+        operations ??= context.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel());
 
         return JoinSql(context.GetService<IMigrationsSqlGenerator>().Generate(operations, model));
     }
@@ -323,16 +315,14 @@ ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotI
         }
     }
 
-    public class DeferrableContext(Action<ModelBuilder> configure) : DbContext
+    public class DeferrableContext(Action<ModelBuilder> configure, Version postgresVersion = null) : DbContext
     {
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-            => optionsBuilder.UseNpgsql().EnableServiceProviderCaching(false);
+            => optionsBuilder.UseNpgsql(o => o.SetPostgresVersion(postgresVersion)).EnableServiceProviderCaching(false);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Company>().ToTable("Companies");
-            modelBuilder.Entity<Company>().HasOne(c => c.Ceo).WithOne().HasForeignKey<Company>(c => c.CeoId);
-            modelBuilder.Entity<Employee>().ToTable("Employees");
             modelBuilder.Entity<Badge>().ToTable("Badges").HasKey(b => b.Number);
             configure(modelBuilder);
         }
@@ -342,20 +332,16 @@ ALTER TABLE "Badges" ADD CONSTRAINT "FK_Badges_Slots_SlotId" FOREIGN KEY ("SlotI
     {
         public int Id { get; set; }
         public string Code { get; set; }
-        public int? CeoId { get; set; }
-        public Employee Ceo { get; set; }
-        public List<Employee> Employees { get; set; } = [];
-    }
-
-    public class Employee
-    {
-        public int Id { get; set; }
-        public int CompanyId { get; set; }
-        public Company Company { get; set; }
     }
 
     public class Badge
     {
         public int Number { get; set; }
+    }
+
+    public class Reservation
+    {
+        public int Id { get; set; }
+        public NpgsqlRange<DateTime> During { get; set; }
     }
 }

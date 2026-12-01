@@ -15,7 +15,8 @@ public static class NpgsqlKeyBuilderExtensions
     ///     The last property in the key must be a PostgreSQL range type.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="keyBuilder">The builder for the key being configured.</param>
     /// <param name="withoutOverlaps">A value indicating whether to use WITHOUT OVERLAPS.</param>
@@ -34,7 +35,8 @@ public static class NpgsqlKeyBuilderExtensions
     ///     The last property in the key must be a PostgreSQL range type.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="keyBuilder">The builder for the key being configured.</param>
     /// <param name="withoutOverlaps">A value indicating whether to use WITHOUT OVERLAPS.</param>
@@ -47,7 +49,8 @@ public static class NpgsqlKeyBuilderExtensions
     ///     The last property in the key must be a PostgreSQL range type.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="keyBuilder">The builder for the key being configured.</param>
     /// <param name="withoutOverlaps">A value indicating whether to use WITHOUT OVERLAPS.</param>

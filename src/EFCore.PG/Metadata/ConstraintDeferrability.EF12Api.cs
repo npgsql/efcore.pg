@@ -1,11 +1,5 @@
-﻿// Delete this file when targeting Entity Framework Core 12, which has the same API built in (dotnet/efcore#39443):
-// ConstraintDeferrability, HasDeferrability/GetDeferrability/SetDeferrability for foreign keys, and the deferrability
-// parameter of MigrationBuilder.AddForeignKey and CreateTableBuilder.ForeignKey.
-// After deleting it, foreign key deferrability comes from EF: read AddForeignKeyOperation.Deferrability in
-// NpgsqlMigrationsSqlGenerator instead of the Npgsql:Deferrability annotation, scaffold it as
-// RelationalAnnotationNames.Deferrability in NpgsqlDatabaseModelFactory, and remove the foreign key parts of
-// NpgsqlAnnotationProvider, NpgsqlAnnotationCodeGenerator, NpgsqlRuntimeModelConvention,
-// NpgsqlCSharpRuntimeAnnotationCodeGenerator and NpgsqlModelValidator. Key deferrability is Npgsql-specific and stays.
+﻿// Temporary copy of the deferrability API that Entity Framework Core 12 has built in (dotnet/efcore#39443)
+// Delete this file once repository is updated to target EF Core 12
 
 using Microsoft.EntityFrameworkCore.Migrations.Operations.Builders;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata.Internal;
@@ -20,10 +14,6 @@ namespace Microsoft.EntityFrameworkCore;
 /// <remarks>
 ///     <para>
 ///         PostgreSQL supports deferrable foreign key, primary key and unique constraints, but not deferrable unique indexes.
-///     </para>
-///     <para>
-///         This type has the same name, namespace and values as the type introduced in Entity Framework Core 12, and will be
-///         replaced by it once this provider targets Entity Framework Core 12.
 ///     </para>
 ///     <para>
 ///         See https://www.postgresql.org/docs/current/sql-createtable.html and

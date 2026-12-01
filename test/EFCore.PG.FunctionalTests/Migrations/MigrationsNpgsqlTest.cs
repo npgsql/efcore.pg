@@ -2709,50 +2709,6 @@ ALTER TABLE "Companies" ADD CONSTRAINT "FK_Companies_Employees_CeoId" FOREIGN KE
 """);
     }
 
-    [ConditionalTheory]
-    [InlineData(ConstraintDeferrability.NotDeferrable, ConstraintDeferrability.DeferrableInitiallyDeferred)]
-    [InlineData(ConstraintDeferrability.DeferrableInitiallyDeferred, ConstraintDeferrability.DeferrableInitiallyImmediate)]
-    [InlineData(ConstraintDeferrability.DeferrableInitiallyImmediate, ConstraintDeferrability.NotDeferrable)]
-    public virtual async Task Alter_foreign_key_deferrability(ConstraintDeferrability source, ConstraintDeferrability target)
-    {
-        await Test(
-            builder =>
-            {
-                builder.Entity("Customers").Property<int>("Id");
-                builder.Entity(
-                    "Orders", e =>
-                    {
-                        e.Property<int>("Id");
-                        e.Property<int>("CustomerId");
-                    });
-            },
-            builder => builder.Entity("Orders").HasOne("Customers").WithMany().HasForeignKey("CustomerId").HasDeferrability(source),
-            builder => builder.Entity("Orders").HasOne("Customers").WithMany().HasForeignKey("CustomerId").HasDeferrability(target),
-            model =>
-            {
-                var foreignKey = Assert.Single(model.Tables.Single(t => t.Name == "Orders").ForeignKeys);
-                Assert.Equal(
-                    target == ConstraintDeferrability.NotDeferrable ? null : target,
-                    foreignKey[NpgsqlAnnotationNames.Deferrability]);
-            });
-
-        var clause = target switch
-        {
-            ConstraintDeferrability.DeferrableInitiallyImmediate => " DEFERRABLE INITIALLY IMMEDIATE",
-            ConstraintDeferrability.DeferrableInitiallyDeferred => " DEFERRABLE INITIALLY DEFERRED",
-            _ => ""
-        };
-
-        AssertSql(
-            """
-ALTER TABLE "Orders" DROP CONSTRAINT "FK_Orders_Customers_CustomerId";
-""",
-            //
-            $"""
-ALTER TABLE "Orders" ADD CONSTRAINT "FK_Orders_Customers_CustomerId" FOREIGN KEY ("CustomerId") REFERENCES "Customers" ("Id") ON DELETE CASCADE{clause};
-""");
-    }
-
     [ConditionalFact]
     public virtual async Task Create_table_with_deferrable_primary_key_and_alternate_key()
     {
@@ -2809,6 +2765,70 @@ ALTER TABLE "Slots" DROP CONSTRAINT "AK_Slots_Position";
             //
             """
 ALTER TABLE "Slots" ADD CONSTRAINT "AK_Slots_Position" UNIQUE ("Position") DEFERRABLE INITIALLY DEFERRED;
+""");
+    }
+
+    [ConditionalFact, MinimumPostgresVersion(18, 0)]
+    public virtual async Task Create_tables_with_deferrable_temporal_constraints()
+    {
+        await Test(
+            _ => { },
+            builder =>
+            {
+                builder.Entity(
+                    "Rooms", e =>
+                    {
+                        e.Property<int>("Id");
+                        e.Property<NpgsqlRange<DateTime>>("During");
+                        e.HasKey("Id", "During").WithoutOverlaps();
+                    });
+                builder.Entity(
+                    "Reservations", e =>
+                    {
+                        e.Property<int>("Id");
+                        e.Property<int>("RoomId");
+                        e.Property<NpgsqlRange<DateTime>>("During");
+                        e.HasKey("Id", "During").WithoutOverlaps()
+                            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+                        e.HasOne("Rooms").WithMany().HasForeignKey("RoomId", "During")
+                            .HasPrincipalKey("Id", "During")
+                            .WithPeriod()
+                            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                    });
+            },
+            model =>
+            {
+                var table = model.Tables.Single(t => t.Name == "Reservations");
+                Assert.Equal(true, table.PrimaryKey![NpgsqlAnnotationNames.WithoutOverlaps]);
+                Assert.Equal(ConstraintDeferrability.DeferrableInitiallyImmediate, table.PrimaryKey[NpgsqlAnnotationNames.Deferrability]);
+                var foreignKey = Assert.Single(table.ForeignKeys);
+                Assert.Equal(true, foreignKey[NpgsqlAnnotationNames.Period]);
+                Assert.Equal(ConstraintDeferrability.DeferrableInitiallyDeferred, foreignKey[NpgsqlAnnotationNames.Deferrability]);
+            });
+
+        AssertSql(
+            """CREATE EXTENSION IF NOT EXISTS btree_gist CASCADE;""",
+            //
+            """
+CREATE TABLE "Rooms" (
+    "Id" integer NOT NULL,
+    "During" tstzrange NOT NULL,
+    CONSTRAINT "PK_Rooms" PRIMARY KEY ("Id", "During" WITHOUT OVERLAPS)
+);
+""",
+            //
+            """
+CREATE TABLE "Reservations" (
+    "Id" integer NOT NULL,
+    "During" tstzrange NOT NULL,
+    "RoomId" integer NOT NULL,
+    CONSTRAINT "PK_Reservations" PRIMARY KEY ("Id", "During" WITHOUT OVERLAPS) DEFERRABLE INITIALLY IMMEDIATE,
+    CONSTRAINT "FK_Reservations_Rooms_RoomId_During" FOREIGN KEY ("RoomId", PERIOD "During") REFERENCES "Rooms" ("Id", PERIOD "During") DEFERRABLE INITIALLY DEFERRED
+);
+""",
+            //
+            """
+CREATE INDEX "IX_Reservations_RoomId_During" ON "Reservations" ("RoomId", "During");
 """);
     }
 

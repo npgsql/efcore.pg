@@ -347,7 +347,7 @@ public class NpgsqlAnnotationCodeGenerator : AnnotationCodeGenerator
         // foreign key calls. Entity Framework Core 12 generates its own HasDeferrability call the same way.
         if (annotation.Name == NpgsqlAnnotationNames.Deferrability)
         {
-            return new MethodCallCodeFragment(nameof(NpgsqlForeignKeyDeferrabilityExtensions.HasDeferrability), annotation.Value);
+            return new MethodCallCodeFragment("HasDeferrability", annotation.Value);
         }
 
         return null;

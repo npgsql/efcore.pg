@@ -25,7 +25,8 @@ public static class NpgsqlKeyExtensions
     ///     Sets a value indicating whether the key uses the PostgreSQL WITHOUT OVERLAPS feature.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="key">The key.</param>
     /// <param name="withoutOverlaps">The value to set.</param>
@@ -36,7 +37,8 @@ public static class NpgsqlKeyExtensions
     ///     Sets a value indicating whether the key uses the PostgreSQL WITHOUT OVERLAPS feature.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="key">The key.</param>
     /// <param name="withoutOverlaps">The value to set.</param>

@@ -497,16 +497,17 @@ public class NpgsqlAnnotationCodeGeneratorTest
             b.Property<int>("Id");
             b.Property<int>("PrincipalId");
             b.HasOne("Principal").WithMany().HasForeignKey("PrincipalId")
-                .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                .HasAnnotation(NpgsqlAnnotationNames.Deferrability, ConstraintDeferrability.DeferrableInitiallyDeferred)
+                .HasAnnotation("Custom", "value");
         });
 
         var foreignKey = (IForeignKey)modelBuilder.Model.FindEntityType("Dependent").GetForeignKeys().Single();
         var annotations = foreignKey.GetAnnotations().ToDictionary(a => a.Name, a => a);
         var result = generator.GenerateFluentApiCalls(foreignKey, annotations).Single();
 
-        Assert.Equal(nameof(NpgsqlForeignKeyDeferrabilityExtensions.HasDeferrability), result.Method);
+        Assert.Equal("HasDeferrability", result.Method);
         Assert.Equal(ConstraintDeferrability.DeferrableInitiallyDeferred, Assert.Single(result.Arguments));
-        Assert.Empty(annotations);
+        Assert.Equal("Custom", Assert.Single(annotations).Key);
     }
 
     [ConditionalFact]
@@ -517,7 +518,8 @@ public class NpgsqlAnnotationCodeGeneratorTest
         modelBuilder.Entity("Post", b =>
         {
             b.Property<int>("Id");
-            b.HasKey("Id").HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+            b.HasKey("Id").HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate)
+                .HasAnnotation("Custom", "value");
         });
 
         var key = (IKey)modelBuilder.Model.FindEntityType("Post").FindPrimaryKey();
@@ -526,7 +528,7 @@ public class NpgsqlAnnotationCodeGeneratorTest
 
         Assert.Equal(nameof(NpgsqlKeyBuilderExtensions.HasDeferrability), result.Method);
         Assert.Equal(ConstraintDeferrability.DeferrableInitiallyImmediate, Assert.Single(result.Arguments));
-        Assert.Empty(annotations);
+        Assert.Equal("Custom", Assert.Single(annotations).Key);
     }
 
     #endregion Deferrability

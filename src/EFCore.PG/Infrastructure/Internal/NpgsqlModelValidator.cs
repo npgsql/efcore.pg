@@ -385,8 +385,8 @@ public class NpgsqlModelValidator(
 
         static bool IsMappedToForeignKeyConstraint(IForeignKey foreignKey)
         {
-            if (foreignKey.GetConstraintName() is null
-                || StoreObjectIdentifier.Create(foreignKey.DeclaringEntityType, StoreObjectType.Table) is not { } table
+            // A foreign key constraint needs both entity types mapped to tables.
+            if (StoreObjectIdentifier.Create(foreignKey.DeclaringEntityType, StoreObjectType.Table) is not { } table
                 || StoreObjectIdentifier.Create(foreignKey.PrincipalEntityType, StoreObjectType.Table) is not { } principalTable)
             {
                 return false;
