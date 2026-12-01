@@ -690,6 +690,52 @@ DROP TABLE "FirstDependent";
 DROP TABLE "PrincipalTable";
 """);
 
+    [Fact]
+    public void Create_deferrable_constraints()
+        => Test(
+            """
+CREATE TABLE "DeferrablePrincipal" (
+    "Id" int CONSTRAINT "PK_DeferrablePrincipal" PRIMARY KEY DEFERRABLE INITIALLY DEFERRED,
+    "Position" int CONSTRAINT "AK_DeferrablePrincipal_Position" UNIQUE DEFERRABLE
+);
+
+CREATE TABLE "NonDeferrablePrincipal" (
+    "Id" int PRIMARY KEY
+);
+
+CREATE TABLE "DeferrableDependent" (
+    "Id" int PRIMARY KEY,
+    "DeferredId" int CONSTRAINT "FK_Deferred" REFERENCES "NonDeferrablePrincipal" DEFERRABLE INITIALLY DEFERRED,
+    "ImmediateId" int CONSTRAINT "FK_Immediate" REFERENCES "NonDeferrablePrincipal" DEFERRABLE INITIALLY IMMEDIATE,
+    "NotDeferrableId" int CONSTRAINT "FK_NotDeferrable" REFERENCES "NonDeferrablePrincipal"
+);
+""",
+            [],
+            [],
+            dbModel =>
+            {
+                var principal = dbModel.Tables.Single(t => t.Name == "DeferrablePrincipal");
+                Assert.Equal(
+                    ConstraintDeferrability.DeferrableInitiallyDeferred,
+                    principal.PrimaryKey![NpgsqlAnnotationNames.Deferrability]);
+                Assert.Null(Assert.Single(principal.UniqueConstraints)[NpgsqlAnnotationNames.Deferrability]);
+                Assert.Null(dbModel.Tables.Single(t => t.Name == "NonDeferrablePrincipal").PrimaryKey![NpgsqlAnnotationNames.Deferrability]);
+
+                var foreignKeys = dbModel.Tables.Single(t => t.Name == "DeferrableDependent").ForeignKeys;
+                Assert.Equal(
+                    ConstraintDeferrability.DeferrableInitiallyDeferred,
+                    foreignKeys.Single(fk => fk.Name == "FK_Deferred")[NpgsqlAnnotationNames.Deferrability]);
+                Assert.Equal(
+                    ConstraintDeferrability.DeferrableInitiallyImmediate,
+                    foreignKeys.Single(fk => fk.Name == "FK_Immediate")[NpgsqlAnnotationNames.Deferrability]);
+                Assert.Null(foreignKeys.Single(fk => fk.Name == "FK_NotDeferrable")[NpgsqlAnnotationNames.Deferrability]);
+            },
+            """
+DROP TABLE "DeferrableDependent";
+DROP TABLE "NonDeferrablePrincipal";
+DROP TABLE "DeferrablePrincipal";
+""");
+
     #endregion
 
     #region ColumnFacets

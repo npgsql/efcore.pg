@@ -84,6 +84,122 @@ public class NpgsqlModelValidatorTest
             modelBuilder);
     }
 
+    [ConditionalFact]
+    public void Throws_for_deferrable_primary_key_referenced_by_foreign_key()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        modelBuilder.Entity<DeferrableDependent>().HasOne<DeferrablePrincipal>().WithMany().HasForeignKey(e => e.PrincipalId);
+
+        VerifyError(
+            "The primary key in entity type 'DeferrablePrincipal' is configured as deferrable, but is referenced by the foreign key {'PrincipalId'} in entity type 'DeferrableDependent'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_deferrable_alternate_key_referenced_by_foreign_key()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().HasAlternateKey(e => e.Code)
+            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+        modelBuilder.Entity<DeferrableDependent>().HasOne<DeferrablePrincipal>().WithMany()
+            .HasForeignKey(e => e.PrincipalCode).HasPrincipalKey(e => e.Code);
+
+        VerifyError(
+            "The alternate key {'Code'} in entity type 'DeferrablePrincipal' is configured as deferrable, but is referenced by the foreign key {'PrincipalCode'} in entity type 'DeferrableDependent'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Deferrable_primary_key_shared_by_table_splitting_is_valid()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                b.HasOne(e => e.Details).WithOne().HasForeignKey<DeferrablePrincipalDetails>(e => e.Id);
+            });
+        modelBuilder.Entity<DeferrablePrincipalDetails>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+            });
+
+        Validate(modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_shared_foreign_keys_with_different_deferrability()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrableAnimal>();
+        modelBuilder.Entity<DeferrableCat>().HasOne<DeferrablePrincipal>().WithMany()
+            .HasForeignKey(c => c.PrincipalId).HasConstraintName("FK_Animal_Principal")
+            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        modelBuilder.Entity<DeferrableDog>().HasOne<DeferrablePrincipal>().WithMany()
+            .HasForeignKey(d => d.PrincipalId).HasConstraintName("FK_Animal_Principal");
+
+        VerifyError(
+            "The foreign keys {'PrincipalId'} on 'DeferrableDog' and {'PrincipalId'} on 'DeferrableCat' are both mapped to 'DeferrableAnimal.FK_Animal_Principal', but with different deferrability ('NotDeferrable' and 'DeferrableInitiallyDeferred').",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_shared_primary_keys_with_different_deferrability()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                b.HasOne(e => e.Details).WithOne().HasForeignKey<DeferrablePrincipalDetails>(e => e.Id);
+            });
+        modelBuilder.Entity<DeferrablePrincipalDetails>(b => b.ToTable("Principals"));
+
+        VerifyError(
+            "The keys {'Id'} on 'DeferrablePrincipalDetails' and {'Id'} on 'DeferrablePrincipal' are both mapped to 'Principals.PK_Principals', but with different deferrability ('NotDeferrable' and 'DeferrableInitiallyDeferred').",
+            modelBuilder);
+    }
+
+    private class DeferrablePrincipal
+    {
+        public int Id { get; set; }
+        public int Code { get; set; }
+        public DeferrablePrincipalDetails Details { get; set; }
+    }
+
+    private class DeferrablePrincipalDetails
+    {
+        public int Id { get; set; }
+        public string Description { get; set; }
+    }
+
+    private class DeferrableDependent
+    {
+        public int Id { get; set; }
+        public int PrincipalId { get; set; }
+        public int PrincipalCode { get; set; }
+    }
+
+    private abstract class DeferrableAnimal
+    {
+        public int Id { get; set; }
+        public int PrincipalId { get; set; }
+    }
+
+    private class DeferrableCat : DeferrableAnimal;
+
+    private class DeferrableDog : DeferrableAnimal;
+
     private class EntityWithIntPeriod
     {
         public int Id { get; set; }

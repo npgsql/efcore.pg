@@ -1699,6 +1699,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1727,6 +1728,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1790,6 +1792,25 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         {
             builder.Append(" ON DELETE ");
             ForeignKeyAction(operation.OnDelete, builder);
+        }
+
+        Deferrability(operation, builder);
+    }
+
+    private static void Deferrability(MigrationOperation operation, MigrationCommandListBuilder builder)
+    {
+        switch (operation[NpgsqlAnnotationNames.Deferrability])
+        {
+            case null or ConstraintDeferrability.NotDeferrable:
+                break;
+            case ConstraintDeferrability.DeferrableInitiallyImmediate:
+                builder.Append(" DEFERRABLE INITIALLY IMMEDIATE");
+                break;
+            case ConstraintDeferrability.DeferrableInitiallyDeferred:
+                builder.Append(" DEFERRABLE INITIALLY DEFERRED");
+                break;
+            case var deferrability:
+                throw new ArgumentOutOfRangeException(nameof(operation), deferrability, null);
         }
     }
 

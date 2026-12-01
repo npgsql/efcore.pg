@@ -229,6 +229,11 @@ public class NpgsqlModelValidator(
         {
             ValidateWithoutOverlapsKey(key);
         }
+
+        if (key.GetDeferrability() != ConstraintDeferrability.NotDeferrable)
+        {
+            ValidateDeferrableKey(key);
+        }
     }
 
     /// <inheritdoc />
@@ -309,6 +314,88 @@ public class NpgsqlModelValidator(
                     property.Name,
                     columnName,
                     storeObject.DisplayName()));
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void ValidateCompatible(
+        IKey key,
+        IKey duplicateKey,
+        string keyName,
+        in StoreObjectIdentifier table,
+        IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        base.ValidateCompatible(key, duplicateKey, keyName, table, logger);
+
+        if (key.GetDeferrability() != duplicateKey.GetDeferrability())
+        {
+            throw new InvalidOperationException(
+                NpgsqlStrings.DuplicateKeyDeferrabilityMismatch(
+                    key.Properties.Format(),
+                    key.DeclaringEntityType.DisplayName(),
+                    duplicateKey.Properties.Format(),
+                    duplicateKey.DeclaringEntityType.DisplayName(),
+                    table.DisplayName(),
+                    keyName,
+                    key.GetDeferrability(),
+                    duplicateKey.GetDeferrability()));
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void ValidateCompatible(
+        IForeignKey foreignKey,
+        IForeignKey duplicateForeignKey,
+        string foreignKeyName,
+        in StoreObjectIdentifier table,
+        IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        base.ValidateCompatible(foreignKey, duplicateForeignKey, foreignKeyName, table, logger);
+
+        if (foreignKey.GetDeferrability() != duplicateForeignKey.GetDeferrability())
+        {
+            throw new InvalidOperationException(
+                NpgsqlStrings.DuplicateForeignKeyDeferrabilityMismatch(
+                    foreignKey.Properties.Format(),
+                    foreignKey.DeclaringEntityType.DisplayName(),
+                    duplicateForeignKey.Properties.Format(),
+                    duplicateForeignKey.DeclaringEntityType.DisplayName(),
+                    table.DisplayName(),
+                    foreignKeyName,
+                    foreignKey.GetDeferrability(),
+                    duplicateForeignKey.GetDeferrability()));
+        }
+    }
+
+    private static void ValidateDeferrableKey(IKey key)
+    {
+        // PostgreSQL requires the constraint referenced by a foreign key to be NOT DEFERRABLE.
+        foreach (var foreignKey in key.GetReferencingForeignKeys())
+        {
+            if (IsMappedToForeignKeyConstraint(foreignKey))
+            {
+                throw new InvalidOperationException(
+                    NpgsqlStrings.DeferrableKeyReferencedByForeignKey(
+                        key.IsPrimaryKey() ? "primary key" : $"alternate key {key.Properties.Format()}",
+                        key.DeclaringEntityType.DisplayName(),
+                        foreignKey.Properties.Format(),
+                        foreignKey.DeclaringEntityType.DisplayName()));
+            }
+        }
+
+        static bool IsMappedToForeignKeyConstraint(IForeignKey foreignKey)
+        {
+            if (foreignKey.GetConstraintName() is null
+                || StoreObjectIdentifier.Create(foreignKey.DeclaringEntityType, StoreObjectType.Table) is not { } table
+                || StoreObjectIdentifier.Create(foreignKey.PrincipalEntityType, StoreObjectType.Table) is not { } principalTable)
+            {
+                return false;
+            }
+
+            // Table splitting links rows sharing a table through their primary key columns, without a foreign key constraint.
+            return table != principalTable
+                || !foreignKey.Properties.Select(p => p.GetColumnName(table))
+                    .SequenceEqual(foreignKey.PrincipalKey.Properties.Select(p => p.GetColumnName(table)));
         }
     }
 

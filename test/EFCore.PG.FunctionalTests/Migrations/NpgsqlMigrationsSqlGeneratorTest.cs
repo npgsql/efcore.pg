@@ -1211,6 +1211,166 @@ DROP SEQUENCE "Person_Id_old_seq";
 
     #endregion JSON indexes
 
+    #region Deferrable constraints
+
+    [Theory]
+    [InlineData(ConstraintDeferrability.NotDeferrable, "")]
+    [InlineData(ConstraintDeferrability.DeferrableInitiallyImmediate, " DEFERRABLE INITIALLY IMMEDIATE")]
+    [InlineData(ConstraintDeferrability.DeferrableInitiallyDeferred, " DEFERRABLE INITIALLY DEFERRED")]
+    public void AddForeignKeyOperation_with_deferrability(ConstraintDeferrability deferrability, string expectedClause)
+    {
+        var operation = new AddForeignKeyOperation
+        {
+            Table = "People",
+            Name = "FK_People_Companies",
+            Columns = ["CompanyId"],
+            PrincipalTable = "Companies",
+            PrincipalColumns = ["Id"],
+            OnDelete = ReferentialAction.Cascade
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = deferrability;
+
+        Generate(operation);
+
+        AssertSql(
+            $"""
+ALTER TABLE "People" ADD CONSTRAINT "FK_People_Companies" FOREIGN KEY ("CompanyId") REFERENCES "Companies" ("Id") ON DELETE CASCADE{expectedClause};
+
+""");
+    }
+
+    [Fact]
+    public void AddPrimaryKeyOperation_with_deferrability()
+    {
+        var operation = new AddPrimaryKeyOperation
+        {
+            Table = "People",
+            Name = "PK_People",
+            Columns = ["Id"]
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyDeferred;
+
+        Generate(operation);
+
+        AssertSql(
+            """
+ALTER TABLE "People" ADD CONSTRAINT "PK_People" PRIMARY KEY ("Id") DEFERRABLE INITIALLY DEFERRED;
+
+""");
+    }
+
+    [Fact]
+    public void AddUniqueConstraintOperation_with_deferrability_and_include()
+    {
+        var operation = new AddUniqueConstraintOperation
+        {
+            Table = "People",
+            Name = "AK_People_Position",
+            Columns = ["Position"]
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyImmediate;
+        operation[NpgsqlAnnotationNames.IndexInclude] = new[] { "Name" };
+
+        Generate(operation);
+
+        // The deferrability clause comes after the index parameters (INCLUDE, WITH, USING INDEX TABLESPACE)
+        AssertSql(
+            """
+ALTER TABLE "People" ADD CONSTRAINT "AK_People_Position" UNIQUE ("Position") INCLUDE ("Name") DEFERRABLE INITIALLY IMMEDIATE;
+
+""");
+    }
+
+    [Fact]
+    public void CreateTableOperation_with_deferrable_constraints()
+    {
+        var operation = new CreateTableOperation
+        {
+            Name = "People",
+            Columns =
+            {
+                new AddColumnOperation { Name = "Id", Table = "People", ClrType = typeof(int), IsNullable = false },
+                new AddColumnOperation { Name = "Position", Table = "People", ClrType = typeof(int), IsNullable = false },
+                new AddColumnOperation { Name = "ManagerId", Table = "People", ClrType = typeof(int), IsNullable = true }
+            },
+            PrimaryKey = new AddPrimaryKeyOperation { Name = "PK_People", Columns = ["Id"] },
+            UniqueConstraints = { new AddUniqueConstraintOperation { Name = "AK_People_Position", Columns = ["Position"] } },
+            ForeignKeys =
+            {
+                new AddForeignKeyOperation
+                {
+                    Name = "FK_People_People_ManagerId",
+                    Columns = ["ManagerId"],
+                    PrincipalTable = "People",
+                    PrincipalColumns = ["Id"]
+                }
+            }
+        };
+        operation.UniqueConstraints[0][NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyDeferred;
+        operation.ForeignKeys[0][NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyDeferred;
+
+        Generate(operation);
+
+        AssertSql(
+            """
+CREATE TABLE "People" (
+    "Id" integer NOT NULL,
+    "Position" integer NOT NULL,
+    "ManagerId" integer,
+    CONSTRAINT "PK_People" PRIMARY KEY ("Id"),
+    CONSTRAINT "AK_People_Position" UNIQUE ("Position") DEFERRABLE INITIALLY DEFERRED,
+    CONSTRAINT "FK_People_People_ManagerId" FOREIGN KEY ("ManagerId") REFERENCES "People" ("Id") DEFERRABLE INITIALLY DEFERRED
+);
+
+""");
+    }
+
+    [Fact]
+    public void CreateTableOperation_with_deferrable_temporal_constraints()
+    {
+        var operation = new CreateTableOperation
+        {
+            Name = "Reservations",
+            Columns =
+            {
+                new AddColumnOperation { Name = "Id", Table = "Reservations", ClrType = typeof(int), IsNullable = false },
+                new AddColumnOperation { Name = "RoomId", Table = "Reservations", ClrType = typeof(int), IsNullable = false },
+                new AddColumnOperation { Name = "During", Table = "Reservations", ColumnType = "tstzrange", IsNullable = false }
+            },
+            PrimaryKey = new AddPrimaryKeyOperation { Name = "PK_Reservations", Columns = ["Id", "During"] },
+            ForeignKeys =
+            {
+                new AddForeignKeyOperation
+                {
+                    Name = "FK_Reservations_Rooms",
+                    Columns = ["RoomId", "During"],
+                    PrincipalTable = "Rooms",
+                    PrincipalColumns = ["Id", "During"]
+                }
+            }
+        };
+        operation.PrimaryKey[NpgsqlAnnotationNames.WithoutOverlaps] = true;
+        operation.PrimaryKey[NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyImmediate;
+        operation.ForeignKeys[0][NpgsqlAnnotationNames.Period] = true;
+        operation.ForeignKeys[0][NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.DeferrableInitiallyDeferred;
+
+        Generate(operation);
+
+        AssertSql(
+            """
+CREATE TABLE "Reservations" (
+    "Id" integer NOT NULL,
+    "RoomId" integer NOT NULL,
+    "During" tstzrange NOT NULL,
+    CONSTRAINT "PK_Reservations" PRIMARY KEY ("Id", "During" WITHOUT OVERLAPS) DEFERRABLE INITIALLY IMMEDIATE,
+    CONSTRAINT "FK_Reservations_Rooms" FOREIGN KEY ("RoomId", PERIOD "During") REFERENCES "Rooms" ("Id", PERIOD "During") DEFERRABLE INITIALLY DEFERRED
+);
+
+""");
+    }
+
+    #endregion Deferrable constraints
+
     #region CockroachDB interleave-in-parent
 
     // Note that we don't run tests against actual CockroachDB instances, so these are unit tests asserting on SQL

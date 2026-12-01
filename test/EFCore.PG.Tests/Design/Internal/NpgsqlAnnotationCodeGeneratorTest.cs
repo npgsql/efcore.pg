@@ -484,6 +484,53 @@ public class NpgsqlAnnotationCodeGeneratorTest
 
     #endregion Range
 
+    #region Deferrability
+
+    [ConditionalFact]
+    public void GenerateFluentApi_IForeignKey_deferrability()
+    {
+        var generator = CreateGenerator();
+        var modelBuilder = new ModelBuilder(NpgsqlConventionSetBuilder.Build());
+        modelBuilder.Entity("Principal").Property<int>("Id");
+        modelBuilder.Entity("Dependent", b =>
+        {
+            b.Property<int>("Id");
+            b.Property<int>("PrincipalId");
+            b.HasOne("Principal").WithMany().HasForeignKey("PrincipalId")
+                .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        });
+
+        var foreignKey = (IForeignKey)modelBuilder.Model.FindEntityType("Dependent").GetForeignKeys().Single();
+        var annotations = foreignKey.GetAnnotations().ToDictionary(a => a.Name, a => a);
+        var result = generator.GenerateFluentApiCalls(foreignKey, annotations).Single();
+
+        Assert.Equal(nameof(NpgsqlForeignKeyDeferrabilityExtensions.HasDeferrability), result.Method);
+        Assert.Equal(ConstraintDeferrability.DeferrableInitiallyDeferred, Assert.Single(result.Arguments));
+        Assert.Empty(annotations);
+    }
+
+    [ConditionalFact]
+    public void GenerateFluentApi_IKey_deferrability()
+    {
+        var generator = CreateGenerator();
+        var modelBuilder = new ModelBuilder(NpgsqlConventionSetBuilder.Build());
+        modelBuilder.Entity("Post", b =>
+        {
+            b.Property<int>("Id");
+            b.HasKey("Id").HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+        });
+
+        var key = (IKey)modelBuilder.Model.FindEntityType("Post").FindPrimaryKey();
+        var annotations = key.GetAnnotations().ToDictionary(a => a.Name, a => a);
+        var result = generator.GenerateFluentApiCalls(key, annotations).Single();
+
+        Assert.Equal(nameof(NpgsqlKeyBuilderExtensions.HasDeferrability), result.Method);
+        Assert.Equal(ConstraintDeferrability.DeferrableInitiallyImmediate, Assert.Single(result.Arguments));
+        Assert.Empty(annotations);
+    }
+
+    #endregion Deferrability
+
     private NpgsqlAnnotationCodeGenerator CreateGenerator()
         => new(
             new AnnotationCodeGeneratorDependencies(

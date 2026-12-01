@@ -126,4 +126,34 @@ public class NpgsqlRuntimeModelConvention(
             }
         }
     }
+
+    /// <inheritdoc />
+    protected override void ProcessKeyAnnotations(
+        Dictionary<string, object?> annotations,
+        IKey key,
+        RuntimeKey runtimeKey,
+        bool runtime)
+    {
+        base.ProcessKeyAnnotations(annotations, key, runtimeKey, runtime);
+
+        if (!runtime)
+        {
+            annotations.Remove(NpgsqlAnnotationNames.Deferrability);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void ProcessForeignKeyAnnotations(
+        Dictionary<string, object?> annotations,
+        IForeignKey foreignKey,
+        RuntimeForeignKey runtimeForeignKey,
+        bool runtime)
+    {
+        base.ProcessForeignKeyAnnotations(annotations, foreignKey, runtimeForeignKey, runtime);
+
+        if (!runtime)
+        {
+            annotations.Remove(NpgsqlAnnotationNames.Deferrability);
+        }
+    }
 }
