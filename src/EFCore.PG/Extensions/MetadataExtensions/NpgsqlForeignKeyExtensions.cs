@@ -25,7 +25,8 @@ public static class NpgsqlForeignKeyExtensions
     ///     Sets a value indicating whether the foreign key uses the PostgreSQL PERIOD feature for temporal foreign keys.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="foreignKey">The foreign key.</param>
     /// <param name="period">The value to set.</param>
@@ -36,7 +37,8 @@ public static class NpgsqlForeignKeyExtensions
     ///     Sets a value indicating whether the foreign key uses the PostgreSQL PERIOD feature for temporal foreign keys.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="foreignKey">The foreign key.</param>
     /// <param name="period">The value to set.</param>

@@ -120,11 +120,17 @@
   <data name="DataSourceAndConfigNotSupported" xml:space="preserve">
     <value>ConfigureDataSource() cannot be used when an externally-provided NpgsqlDataSource is passed to UseNpgsql(). Either perform all data source configuration on the external NpgsqlDataSource, or pass a connection string to UseNpgsql() and specify the data source configuration there.</value>
   </data>
+  <data name="DeferrableKeyReferencedByForeignKey" xml:space="preserve">
+    <value>The {key} in entity type '{entityType}' is configured as deferrable, but is referenced by the foreign key {foreignKeyProperties} in entity type '{dependentEntityType}'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.</value>
+  </data>
   <data name="DuplicateColumnCompressionMethodMismatch" xml:space="preserve">
     <value>'{entityType1}.{property1}' and '{entityType2}.{property2}' are both mapped to column '{columnName}' in '{table}' but are configured with different compression methods.</value>
   </data>
   <data name="DuplicateColumnNameValueGenerationStrategyMismatch" xml:space="preserve">
     <value>'{entityType1}.{property1}' and '{entityType2}.{property2}' are both mapped to column '{columnName}' in '{table}' but are configured with different value generation strategies.</value>
+  </data>
+  <data name="DuplicateForeignKeyDeferrabilityMismatch" xml:space="preserve">
+    <value>The foreign keys {foreignKeyProperties1} on '{entityType1}' and {foreignKeyProperties2} on '{entityType2}' are both mapped to '{table}.{foreignKeyName}', but with different deferrability ('{deferrability1}' and '{deferrability2}').</value>
   </data>
   <data name="DuplicateIndexCollationMismatch" xml:space="preserve">
     <value>The indexes {index1} on '{entityType1}' and {index2} on '{entityType2}' are both mapped to '{table}.{indexName}', but have different collation configurations.</value>
@@ -134,6 +140,9 @@
   </data>
   <data name="DuplicateIndexIncludedMismatch" xml:space="preserve">
     <value>The indexes {index1} on '{entityType1}' and {index2} on '{entityType2}' are both mapped to '{table}.{indexName}', but have different included columns: {includedColumns1} and {includedColumns2}.</value>
+  </data>
+  <data name="DuplicateKeyDeferrabilityMismatch" xml:space="preserve">
+    <value>The keys {keyProperties1} on '{entityType1}' and {keyProperties2} on '{entityType2}' are both mapped to '{table}.{keyName}', but with different deferrability ('{deferrability1}' and '{deferrability2}').</value>
   </data>
   <data name="Ef7JsonMappingNotSupported" xml:space="preserve">
     <value>The EF Core 7.0 JSON support isn't currently supported by the Npgsql provider. To map to JSON, see https://www.npgsql.org/efcore/mapping/json.html.</value>

@@ -17,7 +17,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="referenceCollectionBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -39,7 +40,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="referenceCollectionBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -60,7 +62,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="referenceReferenceBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -82,7 +85,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="referenceReferenceBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -103,7 +107,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="ownershipBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -125,7 +130,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="ownershipBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
@@ -146,7 +152,8 @@ public static class NpgsqlForeignKeyBuilderExtensions
     ///     principal key must have WITHOUT OVERLAPS configured.
     /// </summary>
     /// <remarks>
-    ///     See https://www.postgresql.org/docs/current/sql-createtable.html for more information.
+    ///     <para>Available only starting PostgreSQL 18.</para>
+    ///     <para>See https://www.postgresql.org/docs/current/sql-createtable.html for more information.</para>
     /// </remarks>
     /// <param name="foreignKeyBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
