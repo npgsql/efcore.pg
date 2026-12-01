@@ -1211,6 +1211,80 @@ DROP SEQUENCE "Person_Id_old_seq";
 
     #endregion JSON indexes
 
+    #region Foreign key ON UPDATE and deferrable constraints
+
+    [Theory]
+    [InlineData(ReferentialAction.Restrict, "RESTRICT", ConstraintDeferrability.InitiallyImmediate, "IMMEDIATE")]
+    [InlineData(ReferentialAction.Cascade, "CASCADE", ConstraintDeferrability.InitiallyDeferred, "DEFERRED")]
+    [InlineData(ReferentialAction.SetNull, "SET NULL", ConstraintDeferrability.InitiallyDeferred, "DEFERRED")]
+    [InlineData(ReferentialAction.SetDefault, "SET DEFAULT", ConstraintDeferrability.InitiallyImmediate, "IMMEDIATE")]
+    public void AddForeignKeyOperation_with_on_update_action_and_deferrability(
+        ReferentialAction onUpdateAction,
+        string expectedAction,
+        ConstraintDeferrability deferrability,
+        string expectedMode)
+    {
+        var operation = new AddForeignKeyOperation
+        {
+            Table = "People",
+            Name = "FK_People_Companies",
+            Columns = ["CompanyId"],
+            PrincipalTable = "Companies",
+            PrincipalColumns = ["Id"],
+            OnDelete = ReferentialAction.Cascade
+        };
+        operation[NpgsqlAnnotationNames.OnUpdateAction] = onUpdateAction;
+        operation[NpgsqlAnnotationNames.Deferrability] = deferrability;
+
+        Generate(operation);
+
+        AssertSql(
+            $"""
+ALTER TABLE "People" ADD CONSTRAINT "FK_People_Companies" FOREIGN KEY ("CompanyId") REFERENCES "Companies" ("Id") ON UPDATE {expectedAction} ON DELETE CASCADE DEFERRABLE INITIALLY {expectedMode};
+
+""");
+    }
+
+    [Fact]
+    public void AddForeignKeyOperation_with_invalid_deferrability_throws()
+    {
+        var operation = new AddForeignKeyOperation
+        {
+            Table = "People",
+            Name = "FK_People_Companies",
+            Columns = ["CompanyId"],
+            PrincipalTable = "Companies",
+            PrincipalColumns = ["Id"]
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = (ConstraintDeferrability)42;
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Generate(operation));
+    }
+
+    [Fact]
+    public void AddUniqueConstraintOperation_with_deferrability_and_include()
+    {
+        var operation = new AddUniqueConstraintOperation
+        {
+            Table = "People",
+            Name = "AK_People_Position",
+            Columns = ["Position"]
+        };
+        operation[NpgsqlAnnotationNames.Deferrability] = ConstraintDeferrability.InitiallyImmediate;
+        operation[NpgsqlAnnotationNames.IndexInclude] = new[] { "Name" };
+
+        Generate(operation);
+
+        // The deferrability clause comes after the index parameters (INCLUDE, WITH, USING INDEX TABLESPACE)
+        AssertSql(
+            """
+ALTER TABLE "People" ADD CONSTRAINT "AK_People_Position" UNIQUE ("Position") INCLUDE ("Name") DEFERRABLE INITIALLY IMMEDIATE;
+
+""");
+    }
+
+    #endregion Foreign key ON UPDATE and deferrable constraints
+
     #region CockroachDB interleave-in-parent
 
     // Note that we don't run tests against actual CockroachDB instances, so these are unit tests asserting on SQL
