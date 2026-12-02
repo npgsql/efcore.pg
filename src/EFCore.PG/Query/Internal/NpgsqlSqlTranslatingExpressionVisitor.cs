@@ -58,6 +58,21 @@ public class NpgsqlSqlTranslatingExpressionVisitor(
     {
         switch (unaryExpression.NodeType)
         {
+            case ExpressionType.Convert
+                when unaryExpression.Type == typeof(byte)
+                && unaryExpression.Operand.Type is var sourceType
+                && (sourceType == typeof(short) || sourceType == typeof(int) || sourceType == typeof(long)):
+                if (Visit(unaryExpression.Operand) is not SqlExpression byteOperand)
+                {
+                    return QueryCompilationContext.NotTranslatedExpression;
+                }
+
+                return _sqlExpressionFactory.Convert(
+                    _sqlExpressionFactory.And(
+                        byteOperand,
+                        _sqlExpressionFactory.Constant(sourceType == typeof(long) ? 255L : sourceType == typeof(short) ? (object)(short)255 : 255)),
+                    typeof(byte));
+
             // We have row value comparison methods such as EF.Functions.GreaterThan, which accept two ValueTuples/Tuples.
             // Since they accept ITuple parameters, the arguments have a Convert node casting up from the concrete argument to ITuple;
             // this node causes translation failure in RelationalSqlTranslatingExpressionVisitor, so unwrap here.

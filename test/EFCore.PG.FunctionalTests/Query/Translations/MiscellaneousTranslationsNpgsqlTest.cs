@@ -71,6 +71,23 @@ WHERE random() >= 0.0 AND random() < 1.0
 
     #region Convert
 
+    [ConditionalFact]
+    public async Task Unchecked_integer_to_byte_wraps()
+    {
+        await AssertQuery(ss => ss.Set<BasicTypesEntity>().Select(e => new
+        {
+            Negative = (int)unchecked((byte)(e.Int - e.Int - 7)),
+            Zero = (int)unchecked((byte)(e.Int - e.Int)),
+            Max = (int)unchecked((byte)(e.Int - e.Int + 255)),
+            AboveMax = (int)unchecked((byte)(e.Int - e.Int + 257)),
+            Short = (int)unchecked((byte)(short)(e.Int - e.Int - 7)),
+            Long = (int)unchecked((byte)((long)e.Int - e.Int - 7))
+        }));
+
+        await AssertQuery(ss => ss.Set<BasicTypesEntity>()
+            .Where(e => unchecked((byte)(e.Int - e.Int - 7)) == 249));
+    }
+
     // These tests convert (among other things) to and from boolean, which PostgreSQL
     // does not support (https://github.com/dotnet/efcore/issues/19606)
 
