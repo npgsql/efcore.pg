@@ -4,6 +4,7 @@ using System.Net;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Extensions.Internal;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions.Internal;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.ExpressionTranslators.Internal;
@@ -36,6 +37,9 @@ public class NpgsqlSqlTranslatingExpressionVisitor(
 
     private static readonly MethodInfo EscapeLikePatternParameterMethod =
         typeof(NpgsqlSqlTranslatingExpressionVisitor).GetTypeInfo().GetDeclaredMethod(nameof(ConstructLikePatternParameter))!;
+
+    private static readonly MethodInfo ConstructRegexReplacementParameterMethod =
+        typeof(NpgsqlSqlTranslatingExpressionVisitor).GetTypeInfo().GetDeclaredMethod(nameof(ConstructRegexReplacementParameter))!;
 
     // Note: This is the PostgreSQL default and does not need to be explicitly specified
     private const char LikeEscapeChar = '\\';
@@ -432,6 +436,18 @@ public class NpgsqlSqlTranslatingExpressionVisitor(
                 ?? QueryCompilationContext.NotTranslatedExpression;
         }
 
+        // .NET substitutions in a Regex.Replace replacement ($1, $&, $$) mean something else to PostgreSQL's regexp_replace, which
+        // also reads a backslash as an escape, so the replacement is rewritten before NpgsqlRegexTranslator sees it.
+        if (declaringType == typeof(Regex)
+            && method is { Name: nameof(Regex.Replace), IsStatic: true }
+            && arguments.Count is 3 or 4
+            && arguments[0].Type == typeof(string)
+            && arguments[1].Type == typeof(string)
+            && arguments[2].Type == typeof(string))
+        {
+            return TranslateRegexReplace(method, arguments);
+        }
+
         if (base.VisitMethodCall(methodCallExpression) is var translation
             && translation != QueryCompilationContext.NotTranslatedExpression)
         {
@@ -772,6 +788,128 @@ public class NpgsqlSqlTranslatingExpressionVisitor(
             return true;
         }
     }
+
+    #region Regex.Replace
+
+    private Expression TranslateRegexReplace(MethodInfo method, IReadOnlyList<Expression> arguments)
+    {
+        var translatedArguments = new SqlExpression[arguments.Count];
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            if (Visit(arguments[i]) is not SqlExpression translatedArgument)
+            {
+                return QueryCompilationContext.NotTranslatedExpression;
+            }
+
+            translatedArguments[i] = translatedArgument;
+        }
+
+        // Options that aren't a constant are refused by NpgsqlRegexTranslator; here they only matter for numbering the groups.
+        var options = translatedArguments is [_, _, _, SqlConstantExpression { Value: RegexOptions o }] ? o : RegexOptions.None;
+        var pattern = translatedArguments[1];
+        var constantPattern = pattern is SqlConstantExpression { Value: string p } ? p : null;
+
+        SqlExpression? replacement = translatedArguments[2] switch
+        {
+            SqlConstantExpression { Value: string value } constant
+                => NpgsqlRegexTranslator.TranslateReplacement(
+                        value,
+                        constantPattern is not null && value.Contains('$')
+                            ? NpgsqlRegexTranslator.TryParsePattern(constantPattern, options)
+                            : null) is { } rewritten
+                    ? new SqlConstantExpression(rewritten, typeof(string), constant.TypeMapping)
+                    : null,
+
+            SqlParameterExpression parameter => RegisterRegexReplacementParameter(parameter, pattern, constantPattern, options),
+
+            // .NET throws for a null replacement; regexp_replace returns NULL
+            SqlConstantExpression { Value: null } constant => constant,
+
+            // A replacement computed in the database can't be rewritten
+            _ => null
+        };
+
+        if (replacement is null)
+        {
+            AddTranslationErrorDetails(
+                "Regex.Replace can only be translated when the replacement is a constant or a parameter, and when it doesn't use a"
+                + " substitution that PostgreSQL's regexp_replace has no equivalent for: $`, $', $+, $_, a named group, or a group above 9."
+                + " A constant replacement that refers to a group also needs a constant pattern.");
+            return QueryCompilationContext.NotTranslatedExpression;
+        }
+
+        translatedArguments[2] = replacement;
+
+        return Dependencies.MethodCallTranslatorProvider.Translate(
+                Dependencies.Model, null, method, translatedArguments, _queryCompilationContext.Logger)
+            ?? QueryCompilationContext.NotTranslatedExpression;
+    }
+
+    private SqlParameterExpression RegisterRegexReplacementParameter(
+        SqlParameterExpression replacement,
+        SqlExpression pattern,
+        string? constantPattern,
+        RegexOptions options)
+    {
+        // Whether $n is a substitution depends on the groups of the pattern, so the name of the rewritten parameter tells apart
+        // the patterns it is rewritten for: by their highest group number for a constant, or by the pattern parameter.
+        var patternParameterName = (pattern as SqlParameterExpression)?.Name;
+        var name = patternParameterName is not null
+            ? $"{replacement.Name}_{patternParameterName}_regex{(options is RegexOptions.None ? "" : ((int)options).ToString(CultureInfo.InvariantCulture))}"
+            : constantPattern is not null && NpgsqlRegexTranslator.TryParsePattern(constantPattern, options) is { } regex
+                ? $"{replacement.Name}_regex{regex.GetGroupNumbers().Max().ToString(CultureInfo.InvariantCulture)}"
+                : $"{replacement.Name}_regex";
+
+        var lambda = Expression.Lambda(
+            Expression.Call(
+                ConstructRegexReplacementParameterMethod,
+                QueryCompilationContext.QueryContextParameter,
+                Expression.Constant(replacement.Name),
+                Expression.Constant(patternParameterName, typeof(string)),
+                Expression.Constant(constantPattern, typeof(string)),
+                Expression.Constant(options)),
+            QueryCompilationContext.QueryContextParameter);
+
+        var rewrittenParameter = _queryCompilationContext.RegisterRuntimeParameter(name, lambda);
+
+        return new SqlParameterExpression(rewrittenParameter.Name!, rewrittenParameter.Type, replacement.TypeMapping);
+    }
+
+    /// <summary>
+    ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
+    ///     the same compatibility standards as public APIs. It may be changed or removed without notice in
+    ///     any release. You should only use it directly in your code with extreme caution and knowing that
+    ///     doing so can result in application failures when updating to a new Entity Framework Core release.
+    /// </summary>
+    public static string? ConstructRegexReplacementParameter(
+        QueryContext queryContext,
+        string replacementParameterName,
+        string? patternParameterName,
+        string? pattern,
+        RegexOptions options)
+    {
+        if (queryContext.Parameters[replacementParameterName] is not string replacement)
+        {
+            return null;
+        }
+
+        if (patternParameterName is not null)
+        {
+            pattern = queryContext.Parameters[patternParameterName] as string;
+        }
+
+        // Only a $ can refer to a group, so the pattern doesn't need parsing otherwise
+        var regex = pattern is not null && replacement.Contains('$')
+            ? NpgsqlRegexTranslator.TryParsePattern(pattern, options)
+            : null;
+
+        return NpgsqlRegexTranslator.TranslateReplacement(replacement, regex)
+            ?? throw new InvalidOperationException(
+                "The Regex.Replace replacement uses a substitution that PostgreSQL's regexp_replace has no equivalent for: $`, $', $+,"
+                + " $_, a named group, a group above 9, or a group of a pattern that .NET can't parse.");
+    }
+
+    #endregion Regex.Replace
 
     #region StartsWith/EndsWith/Contains
 

@@ -301,12 +301,125 @@ FROM "Customers" AS c
         AssertSql(
             """
 @pattern='a'
-@replacement='B'
+@replacement_pattern_regex='B'
 
-SELECT regexp_replace(c."CompanyName", @pattern, @replacement, 'pg')
+SELECT regexp_replace(c."CompanyName", @pattern, @replacement_pattern_regex, 'pg')
 FROM "Customers" AS c
 """);
     }
+
+    [Theory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task Regex_Replace_with_substitutions(bool async)
+    {
+        await AssertQuery(
+            async,
+            source => source.Set<Customer>().Select(x => Regex.Replace(x.CompanyName, "^(.)(.)", "$2${1}[$&|$0]$$")));
+
+        AssertSql(
+            """
+SELECT regexp_replace(c."CompanyName", '^(.)(.)', '\2\1[\&|\&]$', 'pg')
+FROM "Customers" AS c
+""");
+    }
+
+    [Theory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task Regex_Replace_with_literal_backslash_and_dollar(bool async)
+    {
+        // .NET copies a backslash literally, and a $ that isn't followed by a group of the pattern
+        await AssertQuery(
+            async,
+            source => source.Set<Customer>().Select(x => Regex.Replace(x.CompanyName, "^(.)", @"\1\&\\$2${x}${2}$10$")));
+
+        AssertSql(
+            """
+SELECT regexp_replace(c."CompanyName", '^(.)', '\\1\\&\\\\$2${x}${2}$10$', 'pg')
+FROM "Customers" AS c
+""");
+    }
+
+    [Theory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task Regex_Replace_with_parameter_replacement_and_substitutions(bool async)
+    {
+        var replacement = @"$2${1}\$&$3";
+
+        await AssertQuery(
+            async,
+            source => source.Set<Customer>().Select(x => Regex.Replace(x.CompanyName, "^(.)(.)", replacement)));
+
+        AssertSql(
+            """
+@replacement_regex2='\2\1\\\&$3'
+
+SELECT regexp_replace(c."CompanyName", '^(.)(.)', @replacement_regex2, 'pg')
+FROM "Customers" AS c
+""");
+    }
+
+    [Theory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task Regex_Replace_with_parameter_pattern_and_replacement_and_substitutions(bool async)
+    {
+        var pattern = "^(.)(.)";
+        var replacement = @"$2${1}\$&$3";
+
+        await AssertQuery(
+            async,
+            source => source.Set<Customer>().Select(x => Regex.Replace(x.CompanyName, pattern, replacement)));
+
+        AssertSql(
+            """
+@pattern='^(.)(.)'
+@replacement_pattern_regex='\2\1\\\&$3'
+
+SELECT regexp_replace(c."CompanyName", @pattern, @replacement_pattern_regex, 'pg')
+FROM "Customers" AS c
+""");
+    }
+
+    [Theory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task Regex_Replace_with_parameter_replacement_and_two_patterns(bool async)
+    {
+        // $2 is a group of the first pattern only, so the replacement is rewritten differently for each
+        var replacement = "[$2]";
+
+        await AssertQuery(
+            async,
+            source => source.Set<Customer>().Select(
+                x => new { First = Regex.Replace(x.CompanyName, "^(.)(.)", replacement), Second = Regex.Replace(x.CompanyName, "^(.)", replacement) }),
+            elementSorter: e => e.First + e.Second);
+
+        AssertSql(
+            """
+@replacement_regex2='[\2]'
+@replacement_regex1='[$2]'
+
+SELECT regexp_replace(c."CompanyName", '^(.)(.)', @replacement_regex2, 'pg') AS "First", regexp_replace(c."CompanyName", '^(.)', @replacement_regex1, 'pg') AS "Second"
+FROM "Customers" AS c
+""");
+    }
+
+    [Fact]
+    public void Regex_Replace_with_unsupported_substitution()
+        => Assert.Throws<InvalidOperationException>(
+            () => Fixture.CreateContext().Customers.Where(x => Regex.Replace(x.CompanyName, "^(A)", "$'") == "B").ToList());
+
+    [Fact]
+    public void Regex_Replace_with_unsupported_substitution_in_parameter()
+    {
+        var replacement = "$'";
+
+        Assert.Throws<InvalidOperationException>(
+            () => Fixture.CreateContext().Customers.Where(x => Regex.Replace(x.CompanyName, "^(A)", replacement) == "B").ToList());
+    }
+
+    [Fact]
+    public void Regex_Replace_with_column_replacement()
+        => Assert.Throws<InvalidOperationException>(
+            () => Fixture.CreateContext().Customers.Where(x => Regex.Replace(x.CompanyName, "^(A)", x.ContactName!) == "B").ToList());
 
     [Theory]
     [MemberData(nameof(IsAsyncData))]
