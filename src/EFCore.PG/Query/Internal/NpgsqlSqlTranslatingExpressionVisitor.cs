@@ -168,6 +168,27 @@ public class NpgsqlSqlTranslatingExpressionVisitor(
             binaryExpression.NodeType != ExpressionType.ArrayIndex,
             "During preprocessing, ArrayIndex and List[] get normalized to ElementAt; see NpgsqlArrayTranslator. Should never see ArrayIndex.");
 
+        if (binaryExpression.NodeType == ExpressionType.Subtract && binaryExpression.Method?.DeclaringType == typeof(TimeOnly))
+        {
+            if (Visit(binaryExpression.Left) is not SqlExpression left || Visit(binaryExpression.Right) is not SqlExpression right)
+            {
+                return QueryCompilationContext.NotTranslatedExpression;
+            }
+
+            var timeMapping = ExpressionExtensions.InferTypeMapping(left, right) ?? _typeMappingSource.FindMapping(typeof(TimeOnly));
+            var intervalMapping = _typeMappingSource.FindMapping(typeof(TimeSpan), "interval");
+            var difference = new SqlBinaryExpression(
+                ExpressionType.Subtract,
+                _sqlExpressionFactory.ApplyTypeMapping(left, timeMapping),
+                _sqlExpressionFactory.ApplyTypeMapping(right, timeMapping),
+                typeof(TimeSpan),
+                intervalMapping);
+
+            // PostgreSQL time subtraction returns a signed interval. Casting through time wraps it at midnight.
+            var wrapped = _sqlExpressionFactory.Convert(difference, typeof(TimeOnly));
+            return _sqlExpressionFactory.Convert(wrapped, typeof(TimeSpan), intervalMapping);
+        }
+
         // PostgreSQL date subtraction returns an integer number of days; age() returns a calendar period instead.
         // Its month-end handling differs from NodaTime's. Cast to timestamp to avoid time zone-dependent arithmetic.
         if (binaryExpression.NodeType is ExpressionType.Subtract
