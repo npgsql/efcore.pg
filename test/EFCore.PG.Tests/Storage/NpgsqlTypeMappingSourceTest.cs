@@ -310,6 +310,81 @@ public class NpgsqlTypeMappingSourceTest
         Assert.Equal(expectedJson, mapping.JsonValueReaderWriter.ToJsonString(new[] { new DateTime(2020, 1, 2, 3, 4, 5) }));
     }
 
+    [Theory]
+    [InlineData(nameof(EnumArrayEntity.Values), "text")]
+    [InlineData(nameof(EnumArrayEntity.VarcharValues), "varchar(16)")]
+    public void Enum_array_property_with_explicit_text_store_type_uses_enum_names(string propertyName, string storeType)
+    {
+        using var context = new EnumArrayContext();
+        var property = context.Model.FindEntityType(typeof(EnumArrayEntity))!.FindProperty(propertyName)!;
+        var mapping = Assert.IsAssignableFrom<NpgsqlArrayTypeMapping>(property.GetRelationalTypeMapping());
+
+        Assert.Equal(storeType, mapping.ElementTypeMapping.StoreType);
+        Assert.Equal("Bank", mapping.ElementTypeMapping.Converter!.ConvertToProvider(TestEnum.Bank));
+        Assert.Equal(TestEnum.Bank, mapping.ElementTypeMapping.Converter.ConvertFromProvider("Bank"));
+        Assert.Equal("Bank", property.GetElementType()!.GetTypeMapping().Converter!.ConvertToProvider(TestEnum.Bank));
+        Assert.Contains(
+            $"""'Bank' = ANY (e."{propertyName}")""",
+            context.Set<EnumArrayEntity>().Where(e => EF.Property<TestEnum[]>(e, propertyName).Contains(TestEnum.Bank)).ToQueryString());
+    }
+
+    [Fact]
+    public void Nullable_enum_array_with_explicit_text_store_type_uses_enum_names()
+    {
+        using var context = new EnumArrayContext();
+        var property = context.Model.FindEntityType(typeof(EnumArrayEntity))!.FindProperty(nameof(EnumArrayEntity.NullableValues))!;
+        var mapping = Assert.IsAssignableFrom<NpgsqlArrayTypeMapping>(property.GetRelationalTypeMapping());
+        var providerValues = Assert.IsType<string[]>(mapping.Converter!.ConvertToProvider(new TestEnum?[] { TestEnum.Bank, null }));
+
+        Assert.Equal(["Bank", null], providerValues);
+        Assert.Equal(
+            new TestEnum?[] { TestEnum.Bank, null },
+            Assert.IsType<TestEnum?[]>(mapping.Converter.ConvertFromProvider(providerValues)));
+    }
+
+    [Fact]
+    public void Enum_array_property_with_explicit_numeric_conversion_preserves_conversion()
+    {
+        using var context = new EnumArrayContext();
+        var property = context.Model.FindEntityType(typeof(EnumArrayEntity))!.FindProperty(nameof(EnumArrayEntity.NumericValues))!;
+        var mapping = Assert.IsAssignableFrom<NpgsqlArrayTypeMapping>(property.GetRelationalTypeMapping());
+
+        Assert.Equal("ARRAY['0']::text[]", mapping.GenerateSqlLiteral(new[] { TestEnum.Bank }));
+        Assert.Equal(0, property.GetElementType()!.GetTypeMapping().Converter!.ConvertToProvider(TestEnum.Bank));
+        Assert.Contains(
+            """'0' = ANY (e."NumericValues")""",
+            context.Set<EnumArrayEntity>().Where(e => e.NumericValues.Contains(TestEnum.Bank)).ToQueryString());
+    }
+
+    private enum TestEnum
+    {
+        Bank
+    }
+
+    private class EnumArrayEntity
+    {
+        public int Id { get; set; }
+        public TestEnum[] Values { get; set; } = [];
+        public TestEnum[] VarcharValues { get; set; } = [];
+        public TestEnum?[] NullableValues { get; set; } = [];
+        public TestEnum[] NumericValues { get; set; } = [];
+    }
+
+    private class EnumArrayContext : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+            => optionsBuilder.UseNpgsql("Host=localhost");
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<EnumArrayEntity>().Property(e => e.Values).HasColumnType("text[]");
+            modelBuilder.Entity<EnumArrayEntity>().PrimitiveCollection(e => e.VarcharValues).HasColumnType("varchar(16)[]");
+            modelBuilder.Entity<EnumArrayEntity>().PrimitiveCollection(e => e.NullableValues).HasColumnType("text[]");
+            modelBuilder.Entity<EnumArrayEntity>()
+                .PrimitiveCollection(e => e.NumericValues).HasColumnType("text[]").ElementType(e => e.HasConversion<int>());
+        }
+    }
+
     [Fact]
     public void Array_over_type_mapping_with_value_converter_by_clr_type_array()
         => Array_over_type_mapping_with_value_converter(CreateTypeMappingSource().FindMapping(typeof(LTree[])), typeof(LTree[]));

@@ -168,6 +168,57 @@ public class ValueConvertersEndToEndNpgsqlTest(ValueConvertersEndToEndNpgsqlTest
         Assert.Equal(9, entity.Values[1].Value);
     }
 
+    [ConditionalFact]
+    public async Task Can_insert_and_query_enum_array_with_explicit_text_type_without_converter()
+    {
+        await using var context = CreateContext();
+
+        var entity = new ValueConvertedArrayEntity
+        {
+            Values = [],
+            EnumValuesDefaultText = [SomeEnum.NoValue, SomeEnum.FirstValue]
+        };
+        context.Add(entity);
+        await context.SaveChangesAsync();
+
+        var id = entity.Id;
+        context.ChangeTracker.Clear();
+
+        var sql = """
+SELECT "EnumValuesDefaultText" AS "Value" FROM "ValueConvertedArrayEntity" WHERE "Id" = {0}
+""";
+        var storedValues = await context.Database.SqlQueryRaw<string[]>(sql, id).SingleAsync();
+        Assert.Equal(["NoValue", "FirstValue"], storedValues);
+
+        var query = context.Set<ValueConvertedArrayEntity>().Where(e => e.Id == id);
+        var value = SomeEnum.FirstValue;
+        var constantQuery = query.Where(e => e.EnumValuesDefaultText.Contains(SomeEnum.FirstValue))
+            .Select(e => e.EnumValuesDefaultText);
+        var parameterQuery = query.Where(e => e.EnumValuesDefaultText.Contains(value))
+            .Select(e => e.EnumValuesDefaultText);
+
+        Assert.Equal(
+            $$"""
+-- @id='{{id}}'
+SELECT v."EnumValuesDefaultText"
+FROM "ValueConvertedArrayEntity" AS v
+WHERE v."Id" = @id AND 'FirstValue' = ANY (v."EnumValuesDefaultText")
+""",
+            constantQuery.ToQueryString());
+        Assert.Equal(
+            $$"""
+-- @id='{{id}}'
+-- @value='FirstValue' (Nullable = false)
+SELECT v."EnumValuesDefaultText"
+FROM "ValueConvertedArrayEntity" AS v
+WHERE v."Id" = @id AND @value = ANY (v."EnumValuesDefaultText")
+""",
+            parameterQuery.ToQueryString());
+
+        Assert.Equal([SomeEnum.NoValue, SomeEnum.FirstValue], await constantQuery.SingleAsync());
+        Assert.Equal([SomeEnum.NoValue, SomeEnum.FirstValue], await parameterQuery.SingleAsync());
+    }
+
     [ConditionalTheory]
     [InlineData(nameof(ValueConvertedArrayEntity.EnumValues), "text")]
     [InlineData(nameof(ValueConvertedArrayEntity.EnumValuesText), "text")]
@@ -239,6 +290,10 @@ SELECT "{{propertyName}}" AS "Value" FROM "ValueConvertedArrayEntity" WHERE "Id"
                 .ElementType(e => e.HasConversion<SomeEnumConverter>());
 
             modelBuilder.Entity<ValueConvertedArrayEntity>()
+                .Property(e => e.EnumValuesDefaultText)
+                .HasColumnType("text[]");
+
+            modelBuilder.Entity<ValueConvertedArrayEntity>()
                 .PrimitiveCollection(e => e.EnumValuesVarchar)
                 .HasColumnType("varchar(16)[]")
                 .ElementType(e => e.HasConversion<SomeEnumConverter>());
@@ -257,6 +312,7 @@ SELECT "{{propertyName}}" AS "Value" FROM "ValueConvertedArrayEntity" WHERE "Id"
         public IntWrapper[] Values { get; set; } = null!;
         public SomeEnum[] EnumValues { get; set; } = [];
         public SomeEnum[] EnumValuesText { get; set; } = [];
+        public SomeEnum[] EnumValuesDefaultText { get; set; } = [];
         public SomeEnum[] EnumValuesVarchar { get; set; } = [];
     }
 

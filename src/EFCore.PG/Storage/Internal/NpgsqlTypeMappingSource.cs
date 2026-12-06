@@ -1046,6 +1046,31 @@ public class NpgsqlTypeMappingSource : RelationalTypeMappingSource
     }
 
     /// <inheritdoc />
+    public override CoreTypeMapping? FindMapping(IElementType elementType)
+    {
+        var property = elementType.CollectionProperty;
+
+        // For an enum collection explicitly mapped to a text array, EF would otherwise infer an enum-to-number element mapping first.
+        // Composing that with the array's text store type persists numeric strings (e.g. "0") instead of enum names (e.g. "Bank"); resolve
+        // the element directly against the array's store type instead (#4182).
+        if (elementType.ClrType.UnwrapNullableType().IsEnum
+            && elementType.GetValueConverter() is null
+            && elementType.GetProviderClrType() is null
+            && elementType[RelationalAnnotationNames.StoreType] is null
+            && property.GetValueConverter() is null
+            && property.GetProviderClrType() is null
+            && property[RelationalAnnotationNames.ColumnType] is string storeType
+            && storeType.EndsWith("[]", StringComparison.Ordinal)
+            && FindMapping(elementType.ClrType, storeType[..^2]) is { } mapping)
+        {
+            var mappingInfo = new RelationalTypeMappingInfo(elementType);
+            return mapping.Clone(mappingInfo, jsonValueReaderWriter: mappingInfo.JsonValueReaderWriter);
+        }
+
+        return base.FindMapping(elementType);
+    }
+
+    /// <inheritdoc />
     public override RelationalTypeMapping? FindMapping(IProperty property)
     {
         var typeMapping = (RelationalTypeMapping?)base.FindMapping(property);
