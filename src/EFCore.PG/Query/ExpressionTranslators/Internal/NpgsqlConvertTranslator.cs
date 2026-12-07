@@ -33,6 +33,20 @@ public class NpgsqlConvertTranslator(ISqlExpressionFactory sqlExpressionFactory)
             return null;
         }
 
+        if (convertArg.Type == typeof(decimal)
+            && method.Name is nameof(Convert.ToInt16) or nameof(Convert.ToInt32) or nameof(Convert.ToInt64))
+        {
+            var remainder = sqlExpressionFactory.Modulo(convertArg, sqlExpressionFactory.Constant(2m, convertArg.TypeMapping));
+            var isEvenMidpoint = sqlExpressionFactory.Equal(
+                sqlExpressionFactory.Function(
+                    "abs", [remainder], nullable: true, argumentsPropagateNullability: [true], typeof(decimal), convertArg.TypeMapping),
+                sqlExpressionFactory.Constant(0.5m, convertArg.TypeMapping));
+            var truncated = sqlExpressionFactory.Function(
+                "trunc", [convertArg], nullable: true, argumentsPropagateNullability: [true], typeof(decimal), convertArg.TypeMapping);
+
+            convertArg = sqlExpressionFactory.Case([new CaseWhenClause(isEvenMidpoint, truncated)], convertArg);
+        }
+
         return sqlExpressionFactory.Convert(convertArg, method.ReturnType);
     }
 

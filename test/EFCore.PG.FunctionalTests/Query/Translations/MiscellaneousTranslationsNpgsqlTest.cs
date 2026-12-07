@@ -107,6 +107,13 @@ WHERE random() >= 0.0 AND random() < 1.0
     public override async Task Convert_ToInt32()
     {
         await base.Convert_ToInt32();
+        await AssertQuery(ss => ss.Set<BasicTypesEntity>().Select(e => new
+        {
+            Positive = Convert.ToInt32(e.Decimal - e.Decimal + 2.5m),
+            Negative = Convert.ToInt32(e.Decimal - e.Decimal - 2.5m),
+            PositiveOdd = Convert.ToInt32(e.Decimal - e.Decimal + 3.5m),
+            NegativeOdd = Convert.ToInt32(e.Decimal - e.Decimal - 3.5m)
+        }));
 
 AssertSql(
     """
@@ -124,7 +131,10 @@ WHERE b."Byte"::int = 12
     """
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
-WHERE b."Decimal"::int = 12
+WHERE CAST(CASE
+    WHEN abs(b."Decimal" % 2.0) = 0.5 THEN trunc(b."Decimal")
+    ELSE b."Decimal"
+END AS integer) = 12
 """,
     //
     """
@@ -167,6 +177,23 @@ WHERE b."Int"::text::int = 12
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
 WHERE b."Int" = 12
+""",
+    //
+    """
+SELECT CAST(CASE
+    WHEN abs(((b."Decimal" - b."Decimal") + 2.5) % 2.0) = 0.5 THEN trunc((b."Decimal" - b."Decimal") + 2.5)
+    ELSE (b."Decimal" - b."Decimal") + 2.5
+END AS integer) AS "Positive", CAST(CASE
+    WHEN abs(((b."Decimal" - b."Decimal") - 2.5) % 2.0) = 0.5 THEN trunc((b."Decimal" - b."Decimal") - 2.5)
+    ELSE (b."Decimal" - b."Decimal") - 2.5
+END AS integer) AS "Negative", CAST(CASE
+    WHEN abs(((b."Decimal" - b."Decimal") + 3.5) % 2.0) = 0.5 THEN trunc((b."Decimal" - b."Decimal") + 3.5)
+    ELSE (b."Decimal" - b."Decimal") + 3.5
+END AS integer) AS "PositiveOdd", CAST(CASE
+    WHEN abs(((b."Decimal" - b."Decimal") - 3.5) % 2.0) = 0.5 THEN trunc((b."Decimal" - b."Decimal") - 3.5)
+    ELSE (b."Decimal" - b."Decimal") - 3.5
+END AS integer) AS "NegativeOdd"
+FROM "BasicTypesEntities" AS b
 """);
     }
 
