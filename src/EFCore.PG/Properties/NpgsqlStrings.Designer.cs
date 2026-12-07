@@ -26,6 +26,14 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Internal
             => GetString("DataSourceAndConfigNotSupported");
 
         /// <summary>
+        ///     The {key} in entity type '{entityType}' is configured as deferrable, but is referenced by the foreign key {foreignKeyProperties} in entity type '{dependentEntityType}'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.
+        /// </summary>
+        public static string DeferrableKeyReferencedByForeignKey(object? key, object? entityType, object? foreignKeyProperties, object? dependentEntityType)
+            => string.Format(
+                GetString("DeferrableKeyReferencedByForeignKey", nameof(key), nameof(entityType), nameof(foreignKeyProperties), nameof(dependentEntityType)),
+                key, entityType, foreignKeyProperties, dependentEntityType);
+
+        /// <summary>
         ///     '{entityType1}.{property1}' and '{entityType2}.{property2}' are both mapped to column '{columnName}' in '{table}', but are configured with different compression methods.
         /// </summary>
         public static string DuplicateColumnCompressionMethodMismatch(object? entityType1, object? property1, object? entityType2, object? property2, object? columnName, object? table)
@@ -40,6 +48,14 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Internal
             => string.Format(
                 GetString("DuplicateColumnNameValueGenerationStrategyMismatch", nameof(entityType1), nameof(property1), nameof(entityType2), nameof(property2), nameof(columnName), nameof(table)),
                 entityType1, property1, entityType2, property2, columnName, table);
+
+        /// <summary>
+        ///     The foreign keys {foreignKeyProperties1} on '{entityType1}' and {foreignKeyProperties2} on '{entityType2}' are both mapped to '{table}.{foreignKeyName}', but with different deferrability ('{deferrability1}' and '{deferrability2}').
+        /// </summary>
+        public static string DuplicateForeignKeyDeferrabilityMismatch(object? foreignKeyProperties1, object? entityType1, object? foreignKeyProperties2, object? entityType2, object? table, object? foreignKeyName, object? deferrability1, object? deferrability2)
+            => string.Format(
+                GetString("DuplicateForeignKeyDeferrabilityMismatch", nameof(foreignKeyProperties1), nameof(entityType1), nameof(foreignKeyProperties2), nameof(entityType2), nameof(table), nameof(foreignKeyName), nameof(deferrability1), nameof(deferrability2)),
+                foreignKeyProperties1, entityType1, foreignKeyProperties2, entityType2, table, foreignKeyName, deferrability1, deferrability2);
 
         /// <summary>
         ///     The indexes {index1} on '{entityType1}' and {index2} on '{entityType2}' are both mapped to '{table}.{indexName}', but have different collation configurations.
@@ -64,6 +80,14 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Internal
             => string.Format(
                 GetString("DuplicateIndexIncludedMismatch", nameof(index1), nameof(entityType1), nameof(index2), nameof(entityType2), nameof(table), nameof(indexName), nameof(includedColumns1), nameof(includedColumns2)),
                 index1, entityType1, index2, entityType2, table, indexName, includedColumns1, includedColumns2);
+
+        /// <summary>
+        ///     The keys {keyProperties1} on '{entityType1}' and {keyProperties2} on '{entityType2}' are both mapped to '{table}.{keyName}', but with different deferrability ('{deferrability1}' and '{deferrability2}').
+        /// </summary>
+        public static string DuplicateKeyDeferrabilityMismatch(object? keyProperties1, object? entityType1, object? keyProperties2, object? entityType2, object? table, object? keyName, object? deferrability1, object? deferrability2)
+            => string.Format(
+                GetString("DuplicateKeyDeferrabilityMismatch", nameof(keyProperties1), nameof(entityType1), nameof(keyProperties2), nameof(entityType2), nameof(table), nameof(keyName), nameof(deferrability1), nameof(deferrability2)),
+                keyProperties1, entityType1, keyProperties2, entityType2, table, keyName, deferrability1, deferrability2);
 
         /// <summary>
         ///     The EF Core 7.0 JSON support isn't currently supported by the Npgsql provider. To map to JSON, see https://www.npgsql.org/efcore/mapping/json.html.

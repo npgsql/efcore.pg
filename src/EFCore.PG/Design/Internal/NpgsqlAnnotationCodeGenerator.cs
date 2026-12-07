@@ -125,6 +125,10 @@ public class NpgsqlAnnotationCodeGenerator : AnnotationCodeGenerator
         = typeof(NpgsqlKeyBuilderExtensions).GetRequiredRuntimeMethod(
             nameof(NpgsqlKeyBuilderExtensions.WithoutOverlaps), typeof(KeyBuilder), typeof(bool));
 
+    private static readonly MethodInfo KeyHasDeferrabilityMethodInfo
+        = typeof(NpgsqlKeyBuilderExtensions).GetRequiredRuntimeMethod(
+            nameof(NpgsqlKeyBuilderExtensions.HasDeferrability), typeof(KeyBuilder), typeof(ConstraintDeferrability));
+
     #endregion MethodInfos
 
     /// <summary>
@@ -317,6 +321,33 @@ public class NpgsqlAnnotationCodeGenerator : AnnotationCodeGenerator
         if (annotation.Name == NpgsqlAnnotationNames.WithoutOverlaps)
         {
             return new MethodCallCodeFragment(KeyWithoutOverlapsMethodInfo, annotation.Value);
+        }
+
+        if (annotation.Name == NpgsqlAnnotationNames.Deferrability)
+        {
+            return new MethodCallCodeFragment(KeyHasDeferrabilityMethodInfo, annotation.Value);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
+    ///     the same compatibility standards as public APIs. It may be changed or removed without notice in
+    ///     any release. You should only use it directly in your code with extreme caution and knowing that
+    ///     doing so can result in application failures when updating to a new Entity Framework Core release.
+    /// </summary>
+    protected override MethodCallCodeFragment? GenerateFluentApi(IForeignKey foreignKey, IAnnotation annotation)
+    {
+        Check.NotNull(foreignKey, nameof(foreignKey));
+        Check.NotNull(annotation, nameof(annotation));
+
+        // This is generated as a call chained onto the relationship builder (all of which have a HasDeferrability overload),
+        // rather than as a type-qualified call: EF's snapshot generator passes a navigation builder to type-qualified
+        // foreign key calls. Entity Framework Core 12 generates its own HasDeferrability call the same way.
+        if (annotation.Name == NpgsqlAnnotationNames.Deferrability)
+        {
+            return new MethodCallCodeFragment("HasDeferrability", annotation.Value);
         }
 
         return null;

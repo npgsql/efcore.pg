@@ -66,6 +66,8 @@
       href: misc/collations-and-case-sensitivity.md
     - name: Database creation
       href: misc/database-creation.md
+    - name: Deferrable constraints
+      href: misc/deferrable-constraints.md
     - name: Temporal constraints
       href: misc/temporal-constraints.md
     - name: Other

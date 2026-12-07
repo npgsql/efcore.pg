@@ -1,8 +1,3 @@
-using Microsoft.EntityFrameworkCore.TestUtilities;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Internal;
-using Npgsql.EntityFrameworkCore.PostgreSQL.TestUtilities;
-using NpgsqlTypes;
-
 // ReSharper disable InconsistentNaming
 namespace Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
@@ -82,6 +77,142 @@ public class NpgsqlModelValidatorTest
         VerifyError(
             "PERIOD on foreign key '{'PrincipalId', 'Period'}' in entity type 'DependentWithIntPeriod' requires the referenced primary key in entity type 'PrincipalWithIntPeriod' to be configured with WITHOUT OVERLAPS.",
             modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_deferrable_primary_key_referenced_by_foreign_key()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        modelBuilder.Entity<DeferrableDependent>().HasOne<DeferrablePrincipal>().WithMany().HasForeignKey(e => e.PrincipalId);
+
+        VerifyError(
+            "The primary key in entity type 'DeferrablePrincipal' is configured as deferrable, but is referenced by the foreign key {'PrincipalId'} in entity type 'DeferrableDependent'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_deferrable_alternate_key_referenced_by_foreign_key()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().HasAlternateKey(e => e.Code)
+            .HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+        modelBuilder.Entity<DeferrableDependent>().HasOne<DeferrablePrincipal>().WithMany()
+            .HasForeignKey(e => e.PrincipalCode).HasPrincipalKey(e => e.Code);
+
+        VerifyError(
+            "The alternate key {'Code'} in entity type 'DeferrablePrincipal' is configured as deferrable, but is referenced by the foreign key {'PrincipalCode'} in entity type 'DeferrableDependent'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_deferrable_primary_key_referenced_by_self_referencing_foreign_key()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrableDependent>(
+            b =>
+            {
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                b.HasOne<DeferrableDependent>().WithMany().HasForeignKey(e => e.PrincipalId);
+            });
+
+        VerifyError(
+            "The primary key in entity type 'DeferrableDependent' is configured as deferrable, but is referenced by the foreign key {'PrincipalId'} in entity type 'DeferrableDependent'. PostgreSQL requires referenced primary keys and unique constraints to be NOT DEFERRABLE.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Deferrable_primary_key_referenced_from_view_is_valid()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        modelBuilder.Entity<DeferrableDependent>().ToView("DependentView")
+            .HasOne<DeferrablePrincipal>().WithMany().HasForeignKey(e => e.PrincipalId);
+
+        Validate(modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Deferrable_primary_key_mapped_to_view_is_valid()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>().ToView("PrincipalView")
+            .HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+        modelBuilder.Entity<DeferrableDependent>().HasOne<DeferrablePrincipal>().WithMany()
+            .HasForeignKey(e => e.PrincipalId).HasConstraintName("FK_Dependent_Principal");
+
+        Validate(modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Deferrable_primary_key_shared_by_table_splitting_is_valid()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                b.HasOne(e => e.Details).WithOne().HasForeignKey<DeferrablePrincipalDetails>(e => e.Id);
+            });
+        modelBuilder.Entity<DeferrablePrincipalDetails>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+            });
+
+        Validate(modelBuilder);
+    }
+
+    [ConditionalFact]
+    public void Throws_for_shared_primary_keys_with_different_deferrability()
+    {
+        var modelBuilder = CreateConventionModelBuilder();
+
+        modelBuilder.Entity<DeferrablePrincipal>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyDeferred);
+                b.HasOne(e => e.Details).WithOne().HasForeignKey<DeferrablePrincipalDetails>(e => e.Id);
+            });
+        modelBuilder.Entity<DeferrablePrincipalDetails>(
+            b =>
+            {
+                b.ToTable("Principals");
+                b.HasKey(e => e.Id).HasDeferrability(ConstraintDeferrability.DeferrableInitiallyImmediate);
+            });
+
+        VerifyError(
+            "The keys {'Id'} on 'DeferrablePrincipalDetails' and {'Id'} on 'DeferrablePrincipal' are both mapped to 'Principals.PK_Principals', but with different deferrability ('DeferrableInitiallyImmediate' and 'DeferrableInitiallyDeferred').",
+            modelBuilder);
+    }
+
+    private class DeferrablePrincipal
+    {
+        public int Id { get; set; }
+        public int Code { get; set; }
+        public DeferrablePrincipalDetails Details { get; set; }
+    }
+
+    private class DeferrablePrincipalDetails
+    {
+        public int Id { get; set; }
+        public string Description { get; set; }
+    }
+
+    private class DeferrableDependent
+    {
+        public int Id { get; set; }
+        public int PrincipalId { get; set; }
+        public int PrincipalCode { get; set; }
     }
 
     private class EntityWithIntPeriod

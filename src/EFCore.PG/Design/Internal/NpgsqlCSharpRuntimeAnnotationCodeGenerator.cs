@@ -286,6 +286,28 @@ public class NpgsqlCSharpRuntimeAnnotationCodeGenerator
     }
 
     /// <inheritdoc />
+    public override void Generate(IKey key, CSharpRuntimeAnnotationCodeGeneratorParameters parameters)
+    {
+        if (!parameters.IsRuntime)
+        {
+            parameters.Annotations.Remove(NpgsqlAnnotationNames.Deferrability);
+        }
+
+        base.Generate(key, parameters);
+    }
+
+    /// <inheritdoc />
+    public override void Generate(IForeignKey foreignKey, CSharpRuntimeAnnotationCodeGeneratorParameters parameters)
+    {
+        if (!parameters.IsRuntime)
+        {
+            parameters.Annotations.Remove(NpgsqlAnnotationNames.Deferrability);
+        }
+
+        base.Generate(foreignKey, parameters);
+    }
+
+    /// <inheritdoc />
     public override void Generate(IIndex index, CSharpRuntimeAnnotationCodeGeneratorParameters parameters)
     {
         if (!parameters.IsRuntime)
