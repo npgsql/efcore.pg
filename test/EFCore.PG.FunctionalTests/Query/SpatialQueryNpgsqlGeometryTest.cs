@@ -659,9 +659,72 @@ FROM "PolygonEntity" AS p
 
         AssertSql(
             """
-SELECT l."Id", ST_NumPoints(l."LineString") AS "NumPoints"
+SELECT l."Id", ST_NPoints(l."LineString") AS "NumPoints"
 FROM "LineStringEntity" AS l
 """);
+    }
+
+    [ConditionalTheory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task NumPoints_polygon(bool async)
+    {
+        await AssertQuery(
+            async,
+            ss => ss.Set<PolygonEntity>().Select(
+                e => new
+                {
+                    e.Id,
+                    NumPoints = e.Polygon == null
+                        ? (int?)null
+                        : e.Polygon.NumPoints
+                }),
+            e => e.Id);
+
+        AssertSql(
+            """
+SELECT p."Id", ST_NPoints(p."Polygon") AS "NumPoints"
+FROM "PolygonEntity" AS p
+""");
+    }
+
+    [ConditionalTheory]
+    [InlineData("POINT(1 2)", 1)]
+    [InlineData("MULTIPOINT((1 1),(2 2))", 2)]
+    [InlineData("LINESTRING(0 0,3 4)", 2)]
+    [InlineData("MULTILINESTRING((0 0,3 4),(0 0,3 0))", 4)]
+    [InlineData("POLYGON((0 0,4 0,4 4,0 4,0 0))", 5)]
+    [InlineData("POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1))", 10)]
+    [InlineData("MULTIPOLYGON(((0 0,4 0,4 4,0 4,0 0)),((5 0,7 0,7 2,5 2,5 0)))", 10)]
+    [InlineData("GEOMETRYCOLLECTION(POINT(1 2),LINESTRING(0 0,3 4))", 3)]
+    [InlineData("GEOMETRYCOLLECTION EMPTY", 0)]
+    [InlineData("POLYGON EMPTY", 0)]
+    [InlineData("POINT EMPTY", 0)]
+    [InlineData(null, null)]
+    public async Task NumPoints_polymorphic_geometry_types(string wkt, int? expected)
+    {
+        await using var context = Fixture.CreateContext();
+
+        var query = context.Set<PointEntity>()
+            .FromSql($"SELECT ST_GeomFromText({wkt}, 4326) AS \"Geometry\"")
+            .Select(e => e.Geometry == null ? (int?)null : e.Geometry.NumPoints);
+
+        Assert.Equal(expected, query.Single());
+        Assert.Equal(expected, await query.SingleAsync());
+
+        var parameter = wkt is null ? "NULL (Nullable = false) (DbType = Object)" : $"'{wkt}'";
+
+        var sql =
+            $"""
+p0={parameter}
+
+SELECT ST_NPoints(m."Geometry")
+FROM (
+    SELECT ST_GeomFromText(@p0, 4326) AS "Geometry"
+) AS m
+LIMIT 2
+""";
+
+        AssertSql(sql, sql);
     }
 
     public override async Task OgcGeometryType(bool async)
