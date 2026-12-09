@@ -22,9 +22,9 @@ public class NpgsqlConvertTranslator(ISqlExpressionFactory sqlExpressionFactory)
             return null;
         }
 
-        var isSupported = method.Name is nameof(Convert.ToBoolean) or nameof(Convert.ToByte) or nameof(Convert.ToDecimal)
-            or nameof(Convert.ToDouble) or nameof(Convert.ToInt16) or nameof(Convert.ToInt32) or nameof(Convert.ToInt64)
-            or nameof(Convert.ToString);
+        var isSupported = method.Name is nameof(Convert.ToBoolean) or nameof(Convert.ToByte) or nameof(Convert.ToDateTime)
+            or nameof(Convert.ToDecimal) or nameof(Convert.ToDouble) or nameof(Convert.ToInt16) or nameof(Convert.ToInt32)
+            or nameof(Convert.ToInt64) or nameof(Convert.ToString);
 
         if (!isSupported
             || arguments is not [var convertArg]
