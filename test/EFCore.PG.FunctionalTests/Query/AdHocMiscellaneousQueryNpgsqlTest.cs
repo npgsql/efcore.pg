@@ -529,4 +529,39 @@ WHERE @ranges && e."{{propertyName}}"
             public IList<NpgsqlRange<int>> RangeList { get; set; } = [];
         }
     }
+
+    [ConditionalFact]
+    public virtual async Task Convert_ToDateTime()
+    {
+        var contextFactory = await InitializeNonSharedTest<ConvertContext>(
+            seed: async context =>
+            {
+                context.Entities.Add(new() { Text = "1998-05-04T15:30:10Z" });
+                await context.SaveChangesAsync();
+            });
+
+        await using var context = contextFactory.CreateDbContext();
+
+        var result = await context.Entities.Select(e => Convert.ToDateTime(e.Text)).SingleAsync();
+
+        Assert.Equal(new DateTime(1998, 5, 4, 15, 30, 10, DateTimeKind.Utc), result);
+
+        AssertSql(
+            """
+SELECT e."Text"::timestamptz
+FROM "Entities" AS e
+LIMIT 2
+""");
+    }
+
+    protected class ConvertContext(DbContextOptions options) : DbContext(options)
+    {
+        public DbSet<Entity> Entities => Set<Entity>();
+
+        public class Entity
+        {
+            public int Id { get; set; }
+            public string Text { get; set; } = null!;
+        }
+    }
 }
