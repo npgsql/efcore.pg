@@ -56,6 +56,31 @@ public class NpgsqlCSharpRuntimeAnnotationCodeGenerator
         }
     }
 
+    /// <inheritdoc />
+    protected override CoreTypeMapping? CreateDefaultTypeMapping(
+        CoreTypeMapping typeMapping,
+        CSharpRuntimeAnnotationCodeGeneratorParameters parameters)
+    {
+        // The default timestamptz mapping uses DateTime. Cloning it cannot change its CLR type.
+        if (typeMapping.GetType() == typeof(NpgsqlTimestampTzTypeMapping) && typeMapping.ClrType == typeof(DateTimeOffset))
+        {
+            AddNamespace(typeof(NpgsqlTimestampTzTypeMapping), parameters.Namespaces);
+            AddNamespace(typeof(DateTimeOffset), parameters.Namespaces);
+
+            var code = Dependencies.CSharpHelper;
+            parameters.MainBuilder
+                .Append("new ")
+                .Append(code.Reference(typeof(NpgsqlTimestampTzTypeMapping)))
+                .Append("(typeof(")
+                .Append(code.Reference(typeof(DateTimeOffset)))
+                .Append("))");
+
+            return new NpgsqlTimestampTzTypeMapping(typeof(DateTimeOffset));
+        }
+
+        return base.CreateDefaultTypeMapping(typeMapping, parameters);
+    }
+
     /// <summary>
     ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
     ///     the same compatibility standards as public APIs. It may be changed or removed without notice in
