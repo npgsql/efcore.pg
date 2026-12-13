@@ -1247,9 +1247,10 @@ public class NpgsqlQuerySqlGenerator : QuerySqlGenerator
 
     private void GenerateJsonPath(IReadOnlyList<SqlExpression> path)
     {
-        // Use simplified array literal syntax if all path components are constants for cleaner SQL
+        // In an array literal, an unquoted NULL (in any case) is a null element, and an empty element must be quoted.
         if (path.All(p => p is SqlConstantExpression { Value: var pathSegment }
-                && (pathSegment is not string s || s.All(char.IsAsciiLetterOrDigit))))
+                && (pathSegment is not string s
+                    || s.Length > 0 && s.All(char.IsAsciiLetterOrDigit) && !s.Equals("NULL", StringComparison.OrdinalIgnoreCase))))
         {
             Sql
                 .Append("'{")

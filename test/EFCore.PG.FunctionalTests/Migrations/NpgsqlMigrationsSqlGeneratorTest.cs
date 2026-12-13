@@ -1052,6 +1052,34 @@ DROP SEQUENCE "Person_Id_old_seq";
                     })).Message);
 
     [ConditionalFact]
+    public async Task Json_member_index_on_nested_property_named_null()
+    {
+        await using var store = await NpgsqlTestStore.CreateInitializedAsync("JsonMemberIndexNamedNull");
+        await using var context = new JsonIndexContext(
+            b =>
+            {
+                var blog = b.Entity<JsonIndexBlog>();
+                blog.ComplexProperty(e => e.Details).ComplexProperty(e => e.Nested)
+                    .Property(e => e.Value).HasJsonPropertyName("null");
+                blog.HasIndex(e => e.Details.Nested.Value).IsUnique();
+            },
+            store.ConnectionString);
+        await context.Database.EnsureCreatedAsync();
+
+        var blog = new JsonIndexBlog { Details = { Nested = { Value = "match" } } };
+        context.Add(blog);
+        await context.SaveChangesAsync();
+
+        Assert.Equal(
+            blog.Id,
+            await context.Set<JsonIndexBlog>().Where(b => b.Details.Nested.Value == "match").Select(b => b.Id).SingleAsync());
+
+        context.Add(new JsonIndexBlog { Details = { Nested = { Value = "match" } } });
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, Assert.IsType<PostgresException>(exception.InnerException).SqlState);
+    }
+
+    [ConditionalFact]
     public async Task Json_member_index_enforces_uniqueness()
     {
         await using var store = await NpgsqlTestStore.CreateInitializedAsync("JsonMemberIndexUniqueness");
