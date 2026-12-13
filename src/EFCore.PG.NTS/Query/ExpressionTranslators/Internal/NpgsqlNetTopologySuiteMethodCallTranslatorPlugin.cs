@@ -1,3 +1,4 @@
+using NetTopologySuite.Operation.Buffer;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Query.Expressions;
 using ExpressionExtensions = Microsoft.EntityFrameworkCore.Query.ExpressionExtensions;
 
@@ -193,6 +194,8 @@ public class NpgsqlGeometryMethodTranslator : IMethodCallTranslator
                 => Function("ST_AsBinary", [instance], typeof(byte[])),
             nameof(Geometry.AsText)
                 => Function("ST_AsText", [instance], typeof(string)),
+            nameof(Geometry.Buffer) when method.GetParameters()[^1].ParameterType == typeof(EndCapStyle)
+                => Function("ST_Buffer", [instance, arguments[0], BufferStyle(arguments)], typeof(Geometry), ResultGeometryMapping()),
             nameof(Geometry.Buffer)
                 => Function("ST_Buffer", new[] { instance }.Concat(arguments).ToArray(), typeof(Geometry), ResultGeometryMapping()),
             nameof(Geometry.Contains)
@@ -271,6 +274,34 @@ public class NpgsqlGeometryMethodTranslator : IMethodCallTranslator
             Debug.Assert(typeof(Geometry).IsAssignableFrom(method.ReturnType));
             return _typeMappingSource.FindMapping(method.ReturnType, storeType)!;
         }
+    }
+
+    private SqlExpression BufferStyle(IReadOnlyList<SqlExpression> arguments)
+    {
+        var textMapping = _typeMappingSource.GetMapping(typeof(string));
+        var hasSegments = arguments.Count == 3;
+        var endCap = arguments[^1];
+        var sql = _sqlExpressionFactory;
+        SqlExpression style = endCap is SqlConstantExpression { Value: EndCapStyle constant } && Enum.IsDefined(constant)
+            ? Style(constant)
+            : sql.Case(
+                endCap,
+                [
+                    new CaseWhenClause(sql.Constant(EndCapStyle.Round), Style(EndCapStyle.Round)),
+                    new CaseWhenClause(sql.Constant(EndCapStyle.Flat), Style(EndCapStyle.Flat)),
+                    new CaseWhenClause(sql.Constant(EndCapStyle.Square), Style(EndCapStyle.Square))
+                ],
+                elseResult: null);
+
+        // textcat propagates a NULL style or segment count. C# string addition coalesces it to empty text.
+        return hasSegments
+            ? sql.Function(
+                "textcat", [style, sql.Convert(arguments[1], typeof(string), textMapping)],
+                nullable: true, argumentsPropagateNullability: TrueArrays[2], typeof(string), textMapping)
+            : style;
+
+        SqlExpression Style(EndCapStyle cap)
+            => sql.Constant("endcap=" + cap.ToString().ToLowerInvariant() + (hasSegments ? " quad_segs=" : ""), textMapping);
     }
 
     // NetTopologySuite uses 0-based indexing, but PostGIS uses 1-based

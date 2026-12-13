@@ -125,6 +125,8 @@ geom.AsBinary()                                                  | [ST_AsBinary(
 geom.AsText()                                                    | [ST_AsText(geom)](https://postgis.net/docs/ST_AsText.html)
 geom.Boundary                                                    | [ST_Boundary(geom)](https://postgis.net/docs/ST_Boundary.html)
 geom.Buffer(d)                                                   | [ST_Buffer(geom,d)](https://postgis.net/docs/ST_Buffer.html)
+geom.Buffer(d, EndCapStyle.Flat)                                 | [ST_Buffer(geom, d, 'endcap=flat')](https://postgis.net/docs/ST_Buffer.html)
+geom.Buffer(d, 2, EndCapStyle.Round)                             | [ST_Buffer(geom, d, 'endcap=round quad_segs=2')](https://postgis.net/docs/ST_Buffer.html)
 geom.Centroid                                                    | [ST_Centroid(geom)](https://postgis.net/docs/ST_Centroid.html)
 geom1.Contains(geom2)                                            | [ST_Contains(geom1, geom2)](https://postgis.net/docs/ST_Contains.html)
 geomCollection.Count                                             | [ST_NumGeometries(geom1)](https://postgis.net/docs/ST_NumGeometries.html)
