@@ -243,7 +243,7 @@ public class NpgsqlAnnotationCodeGenerator : AnnotationCodeGenerator
         {
             var extension = new PostgresExtension(model, annotation.Name);
 
-            return extension.Schema is "public" or null
+            return extension.Schema is null
                 ? new MethodCallCodeFragment(ModelHasPostgresExtensionMethodInfo1, extension.Name)
                 : new MethodCallCodeFragment(ModelHasPostgresExtensionMethodInfo2, extension.Schema, extension.Name);
         }
