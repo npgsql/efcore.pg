@@ -43,6 +43,12 @@ public class NpgsqlSqlTreePruner  : SqlTreePruner
                             }
                         }
                     }
+
+                    // PostgreSQL doesn't allow an empty column definition list, so if only the ordinality column is referenced, keep a column.
+                    if (newColumnInfos is [] && columnInfos is [var firstColumnInfo, ..])
+                    {
+                        newColumnInfos.Add(firstColumnInfo);
+                    }
                 }
 
                 return tvf

@@ -76,6 +76,106 @@ LIMIT 2
         }
     }
 
+    [ConditionalTheory, MemberData(nameof(IsAsyncData))] // #4185
+    public virtual async Task Project_nested_json_collection_with_split_query_preserves_element_order(bool async)
+    {
+        var contextFactory = await InitializeNonSharedTest<NestedCollectionsDbContext>(
+            onConfiguring: options => options.ConfigureWarnings(w => w.Ignore(RelationalEventId.OwnedEntityMappedToJsonCollectionWarning)),
+            seed: async context =>
+            {
+                context.Entities.Add(
+                    new NestedCollectionsEntity
+                    {
+                        Shapes = Enumerable.Range(0, 5)
+                            .Select(
+                                s => new NestedCollectionsShape
+                                {
+                                    Name = $"Shape{s}",
+                                    Points = Enumerable.Range(0, 20).Select(p => new NestedCollectionsPoint { X = p }).ToList()
+                                })
+                            .ToList()
+                    });
+                await context.SaveChangesAsync();
+            });
+
+        using (var context = contextFactory.CreateDbContext())
+        {
+            var query = context.Entities
+                .AsSplitQuery()
+                .Select(e => e.Shapes.Select(s => new { s.Name, Points = s.Points.Select(p => p.X).ToList() }).ToList());
+
+            var shapes = async
+                ? await query.SingleAsync()
+                : query.Single();
+
+            Assert.Equal(["Shape0", "Shape1", "Shape2", "Shape3", "Shape4"], shapes.Select(s => s.Name));
+            Assert.All(shapes, s => Assert.Equal(Enumerable.Range(0, 20), s.Points));
+
+            AssertSql(
+                """
+SELECT e."Id"
+FROM "Entities" AS e
+ORDER BY e."Id" NULLS FIRST
+LIMIT 2
+""",
+                //
+                """
+SELECT s1."Name", e0."Id", s1.ordinality
+FROM (
+    SELECT e."Id", e."Shapes"
+    FROM "Entities" AS e
+    ORDER BY e."Id" NULLS FIRST
+    LIMIT 1
+) AS e0
+JOIN LATERAL ROWS FROM (jsonb_to_recordset(e0."Shapes") AS ("Name" text)) WITH ORDINALITY AS s1 ON TRUE
+ORDER BY e0."Id" NULLS FIRST, s1.ordinality NULLS FIRST
+""",
+                //
+                """
+SELECT p7."X", e0."Id", s1.ordinality
+FROM (
+    SELECT e."Id", e."Shapes"
+    FROM "Entities" AS e
+    ORDER BY e."Id" NULLS FIRST
+    LIMIT 1
+) AS e0
+JOIN LATERAL ROWS FROM (jsonb_to_recordset(e0."Shapes") AS ("Points" jsonb)) WITH ORDINALITY AS s1 ON TRUE
+JOIN LATERAL ROWS FROM (jsonb_to_recordset(s1."Points") AS ("X" integer)) WITH ORDINALITY AS p7 ON TRUE
+ORDER BY e0."Id" NULLS FIRST, s1.ordinality NULLS FIRST, p7.ordinality NULLS FIRST
+""");
+        }
+    }
+
+    protected class NestedCollectionsDbContext(DbContextOptions options) : DbContext(options)
+    {
+        public DbSet<NestedCollectionsEntity> Entities { get; set; }
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<NestedCollectionsEntity>().OwnsMany(
+                e => e.Shapes, b =>
+                {
+                    b.ToJson();
+                    b.OwnsMany(s => s.Points);
+                });
+    }
+
+    public class NestedCollectionsEntity
+    {
+        public int Id { get; set; }
+        public List<NestedCollectionsShape> Shapes { get; set; }
+    }
+
+    public class NestedCollectionsShape
+    {
+        public string Name { get; set; }
+        public List<NestedCollectionsPoint> Points { get; set; }
+    }
+
+    public class NestedCollectionsPoint
+    {
+        public int X { get; set; }
+    }
+
     protected class TypesDbContext(DbContextOptions options) : DbContext(options)
     {
         public DbSet<TypesContainerEntity> Entities { get; set; }
