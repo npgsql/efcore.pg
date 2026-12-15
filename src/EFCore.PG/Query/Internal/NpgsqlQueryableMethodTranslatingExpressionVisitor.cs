@@ -329,6 +329,19 @@ public class NpgsqlQueryableMethodTranslatingExpressionVisitor : RelationalQuery
             _typeMappingSource.FindMapping(typeof(int))!);
 #pragma warning restore EF1001 // Internal EF Core API usage.
 
+        // json_to_recordset returns the elements in array order, but once it's joined into a select that order is lost, so an explicit
+        // ordering on the ordinality column is needed to return the elements in the order of the JSON array (see #4185, and #3207 for
+        // primitive collections).
+        selectExpression.AppendOrdering(
+            new OrderingExpression(
+                selectExpression.CreateColumnExpression(
+                    jsonToRecordSetExpression,
+                    "ordinality",
+                    typeof(int),
+                    _typeMappingSource.FindMapping(typeof(int)),
+                    columnNullable: false),
+                ascending: true));
+
         return new ShapedQueryExpression(
             selectExpression,
             new RelationalStructuralTypeShaperExpression(
@@ -1244,11 +1257,11 @@ public class NpgsqlQueryableMethodTranslatingExpressionVisitor : RelationalQuery
     ///     doing so can result in application failures when updating to a new Entity Framework Core release.
     /// </summary>
     protected override bool IsNaturallyOrdered(SelectExpression selectExpression)
-        => selectExpression is { Tables: [PgUnnestExpression unnest, ..] }
-            && (selectExpression.Orderings is []
+        => selectExpression is { Tables: [PgTableValuedFunctionExpression table, ..] }
+            && (selectExpression.Orderings is [] && table is PgUnnestExpression
                 || selectExpression.Orderings is
                     [{ Expression: ColumnExpression { Name: "ordinality", TableAlias: var orderingTableAlias } }]
-                && orderingTableAlias == unnest.Alias);
+                && orderingTableAlias == table.Alias);
 
     #region ExecuteUpdate
 

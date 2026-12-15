@@ -938,6 +938,7 @@ WHERE (
         "OwnedReferenceLeaf" jsonb
     )) WITH ORDINALITY AS o
     WHERE o."Enum" = -3
+    ORDER BY o.ordinality NULLS FIRST
     LIMIT 1 OFFSET 0) = 'e1_r_c2_r'
 """);
     }
@@ -953,10 +954,12 @@ FROM "JsonEntitiesBasic" AS j
 WHERE (
     SELECT o0.c
     FROM (
-        SELECT o."OwnedReferenceLeaf" ->> 'SomethingSomething' AS c
+        SELECT o."OwnedReferenceLeaf" ->> 'SomethingSomething' AS c, o.ordinality
         FROM ROWS FROM (jsonb_to_recordset(j."OwnedReferenceRoot" -> 'OwnedCollectionBranch') AS ("OwnedReferenceLeaf" jsonb)) WITH ORDINALITY AS o
+        ORDER BY o.ordinality NULLS FIRST
         OFFSET 1
     ) AS o0
+    ORDER BY o0.ordinality NULLS FIRST
     LIMIT 1 OFFSET 0) = 'e1_r_c2_r'
 """);
     }
@@ -1074,7 +1077,7 @@ LEFT JOIN LATERAL ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot") AS (
     "Name" text,
     "Number" integer
 )) WITH ORDINALITY AS o ON TRUE
-ORDER BY j."Id" NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, o.ordinality NULLS FIRST
 """);
     }
 
@@ -1094,7 +1097,7 @@ LEFT JOIN LATERAL (
     )) WITH ORDINALITY AS o
     WHERE o."Name" = 'Foo'
 ) AS o0 ON TRUE
-ORDER BY j."Id" NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, o0.ordinality NULLS FIRST
 """);
     }
 
@@ -1115,7 +1118,7 @@ LEFT JOIN LATERAL (
     )) WITH ORDINALITY AS o
     WHERE o."Name" = 'Foo'
 ) AS o0 ON TRUE
-ORDER BY j."Id" NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, o0.ordinality NULLS FIRST
 """);
     }
 
@@ -1140,7 +1143,7 @@ LEFT JOIN LATERAL (
     )) WITH ORDINALITY AS o
     WHERE o."Name" <> 'Foo' OR o."Name" IS NULL
 ) AS o0 ON TRUE
-ORDER BY j."Id" NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, o0.ordinality NULLS FIRST
 """);
     }
 
@@ -1171,7 +1174,7 @@ LEFT JOIN LATERAL (
         WHERE o0."Date" <> TIMESTAMP '2000-01-01T00:00:00'
     ) AS o1 ON TRUE
 ) AS s ON TRUE
-ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST, s.ordinality0 NULLS FIRST
 """);
     }
 
@@ -1195,7 +1198,7 @@ LEFT JOIN LATERAL (
         "OwnedReferenceLeaf" jsonb
     )) WITH ORDINALITY AS o0 ON TRUE
 ) AS s ON TRUE
-ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST, s.ordinality0 NULLS FIRST
 """);
     }
 
@@ -1315,7 +1318,7 @@ LEFT JOIN LATERAL (
     FROM ROWS FROM (jsonb_to_recordset(j."OwnedReferenceRoot" #> '{OwnedReferenceBranch,OwnedCollectionLeaf}') AS ("SomethingSomething" text)) WITH ORDINALITY AS o
     WHERE o."SomethingSomething" <> 'Baz' OR o."SomethingSomething" IS NULL
 ) AS o0 ON TRUE
-ORDER BY j."Id" NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, o0.ordinality NULLS FIRST
 """);
     }
 
@@ -1482,17 +1485,8 @@ WHERE (j."OwnedReferenceRoot" -> 'Names') @> to_jsonb('e1_r1'::text)
 
 SELECT j."Id", (
     SELECT 'Foo'
-    FROM ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot" #> ARRAY[@prm,'OwnedCollectionBranch']::text[]) AS (
-        "Date" timestamp without time zone,
-        "Enum" integer,
-        "Enums" jsonb,
-        "Fraction" numeric(18,2),
-        "Id" integer,
-        "NullableEnum" integer,
-        "NullableEnums" jsonb,
-        "OwnedCollectionLeaf" jsonb,
-        "OwnedReferenceLeaf" jsonb
-    )) WITH ORDINALITY AS o
+    FROM ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot" #> ARRAY[@prm,'OwnedCollectionBranch']::text[]) AS ("Date" timestamp without time zone)) WITH ORDINALITY AS o
+    ORDER BY o.ordinality NULLS FIRST
     LIMIT 1 OFFSET 0) AS "CollectionElement"
 FROM "JsonEntitiesBasic" AS j
 """);
@@ -1544,6 +1538,7 @@ FROM "JsonEntitiesBasic" AS j
 LEFT JOIN LATERAL (
     SELECT o."OwnedReferenceBranch" AS c, j."Id", 1 AS c0
     FROM ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot") AS ("OwnedReferenceBranch" jsonb)) WITH ORDINALITY AS o
+    ORDER BY o.ordinality NULLS FIRST
     LIMIT 1 OFFSET 0
 ) AS o0 ON TRUE
 ORDER BY j."Id" NULLS FIRST
@@ -1560,15 +1555,8 @@ SELECT o0."Id", o0.c
 FROM "JsonEntitiesBasic" AS j
 LEFT JOIN LATERAL (
     SELECT j."Id", 1 AS c
-    FROM ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot") AS (
-        "Id" integer,
-        "Name" text,
-        "Names" jsonb,
-        "Number" integer,
-        "Numbers" jsonb,
-        "OwnedCollectionBranch" jsonb,
-        "OwnedReferenceBranch" jsonb
-    )) WITH ORDINALITY AS o
+    FROM ROWS FROM (jsonb_to_recordset(j."OwnedCollectionRoot") AS ("Id" integer)) WITH ORDINALITY AS o
+    ORDER BY o.ordinality NULLS FIRST
     LIMIT 1 OFFSET 0
 ) AS o0 ON TRUE
 """);
@@ -3458,7 +3446,7 @@ LEFT JOIN LATERAL (
         "Fraction" numeric(18,2)
     )) WITH ORDINALITY AS o0 ON TRUE
 ) AS s ON TRUE
-ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST
+ORDER BY j."Id" NULLS FIRST, s.ordinality NULLS FIRST, s.ordinality0 NULLS FIRST
 """);
     }
 
