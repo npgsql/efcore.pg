@@ -245,6 +245,39 @@ FROM "PolygonEntity" AS p
 """);
     }
 
+    [ConditionalTheory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task EqualsExact(bool async)
+    {
+        var point = Fixture.GeometryFactory.CreatePoint(new Coordinate(0, 0));
+
+        await AssertQuery(
+            async,
+            ss => ss.Set<PointEntity>().Select(e => new { e.Id, EqualsExact = (bool?)e.Point.EqualsExact(point) }),
+            ss => ss.Set<PointEntity>().Select(e => new { e.Id, EqualsExact = e.Point == null ? (bool?)null : e.Point.EqualsExact(point) }),
+            x => x.Id);
+
+        AssertSql(
+            """
+@point='POINT (0 0)' (DbType = Object)
+
+SELECT p."Id", ST_OrderingEquals(p."Point", @point) AS "EqualsExact"
+FROM "PointEntity" AS p
+""");
+    }
+
+    [ConditionalTheory]
+    [MemberData(nameof(IsAsyncData))]
+    public async Task EqualsExact_with_tolerance(bool async)
+    {
+        var point = Fixture.GeometryFactory.CreatePoint(new Coordinate(0.1, 0));
+
+        await AssertTranslationFailed(
+            () => AssertQuery(
+                async,
+                ss => ss.Set<PointEntity>().Where(e => e.Point.EqualsExact(point, 0.5))));
+    }
+
     public override async Task EqualsTopologically(bool async)
     {
         await base.EqualsTopologically(async);

@@ -140,11 +140,10 @@ geom1.Distance(geom2)                                            | [ST_Distance(
 EF.Functions.DistanceKnn(geom1, geom2)                           | [geom1 <-> geom2](https://postgis.net/docs/geometry_distance_knn.html)
 EF.Functions.Distance(geom1, geom2, useSpheriod)                 | [ST_Distance(geom1, geom2, useSpheriod)](https://postgis.net/docs/ST_Distance.html)
 geom1.Envelope                                                   | [ST_Envelope(geom1)](https://postgis.net/docs/ST_Envelope.html)
-geom1.ExactEquals(geom2)                                         | [ST_OrderingEquals(geom1, geom2)](https://postgis.net/docs/ST_OrderingEquals.html)
+geom1.EqualsExact(geom2)                                         | [ST_OrderingEquals(geom1, geom2)](https://postgis.net/docs/ST_OrderingEquals.html)   | The overload with a tolerance isn't translated
 lineString.EndPoint                                              | [ST_EndPoint(lineString)](https://postgis.net/docs/ST_EndPoint.html)
 polygon.ExteriorRing                                             | [ST_ExteriorRing(polygon)](https://postgis.net/docs/ST_ExteriorRing.html)
 geom1.Equals(geom2)                                              | [geom1 = geom2](https://postgis.net/docs/ST_Geometry_EQ.html)
-geom1.Polygon.EqualsExact(geom2)                                 | [geom1 = geom2](https://postgis.net/docs/ST_Geometry_EQ.html)
 geom1.EqualsTopologically(geom2)                                 | [ST_Equals(geom1, geom2)](https://postgis.net/docs/ST_Equals.html)
 EF.Functions.Force2D                                             | [ST_Force2D(geom)](https://postgis.net/docs/ST_Force2D.html)
 geom.GeometryType                                                | [GeometryType(geom)](https://postgis.net/docs/GeometryType.html)
