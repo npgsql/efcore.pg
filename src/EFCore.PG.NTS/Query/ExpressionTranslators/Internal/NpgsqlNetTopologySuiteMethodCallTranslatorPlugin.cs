@@ -211,7 +211,8 @@ public class NpgsqlGeometryMethodTranslator : IMethodCallTranslator
                 => Function("ST_Difference", [instance, arguments[0]], typeof(Geometry), ResultGeometryMapping()),
             nameof(Geometry.Distance)
                 => Function("ST_Distance", new[] { instance }.Concat(arguments).ToArray(), typeof(double)),
-            nameof(Geometry.EqualsExact)
+            // ST_OrderingEquals has no tolerance, so the EqualsExact(Geometry, double) overload isn't translated
+            nameof(Geometry.EqualsExact) when arguments.Count == 1
                 => Function("ST_OrderingEquals", [instance, arguments[0]], typeof(bool)),
             nameof(Geometry.EqualsTopologically)
                 => Function("ST_Equals", [instance, arguments[0]], typeof(bool)),
