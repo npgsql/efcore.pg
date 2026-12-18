@@ -242,19 +242,32 @@ public class NpgsqlDateTimeMethodTranslator(
             }
 
             // For months and years, date + interval yields a timestamp (since interval could have a time component), so we need to cast
-            // the results back to date
+            // the results back to date. The addition must use 'timestamp' as the store type so that the cast to date is not stripped
+            // as a no-op by EF's SqlExpressionSimplifyingExpressionVisitor.
             if (method.DeclaringType == typeof(DateOnly) && method.Name == nameof(DateOnly.AddMonths)
                 && CreateIntervalExpression(arguments[0], "months") is SqlExpression interval1)
             {
                 return _sqlExpressionFactory.Convert(
-                    _sqlExpressionFactory.Add(instance, interval1, instance.TypeMapping), typeof(DateOnly));
+                    new SqlBinaryExpression(
+                        ExpressionType.Add,
+                        _sqlExpressionFactory.ApplyDefaultTypeMapping(instance),
+                        interval1,
+                        typeof(DateTime),
+                        _timestampMapping),
+                    typeof(DateOnly));
             }
 
             if (method.DeclaringType == typeof(DateOnly) && method.Name == nameof(DateOnly.AddYears)
                 && CreateIntervalExpression(arguments[0], "years") is SqlExpression interval2)
             {
                 return _sqlExpressionFactory.Convert(
-                    _sqlExpressionFactory.Add(instance, interval2, instance.TypeMapping), typeof(DateOnly));
+                    new SqlBinaryExpression(
+                        ExpressionType.Add,
+                        _sqlExpressionFactory.ApplyDefaultTypeMapping(instance),
+                        interval2,
+                        typeof(DateTime),
+                        _timestampMapping),
+                    typeof(DateOnly));
             }
         }
 

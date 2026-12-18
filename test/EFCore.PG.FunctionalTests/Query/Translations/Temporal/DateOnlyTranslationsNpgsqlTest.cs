@@ -91,7 +91,7 @@ WHERE b."DateOnly" - DATE '0001-01-01' = 726780
             """
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
-WHERE b."DateOnly" + INTERVAL '3 years' = DATE '1993-11-10'
+WHERE CAST(b."DateOnly" + INTERVAL '3 years' AS date) = DATE '1993-11-10'
 """);
     }
 
@@ -103,7 +103,7 @@ WHERE b."DateOnly" + INTERVAL '3 years' = DATE '1993-11-10'
             """
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
-WHERE b."DateOnly" + INTERVAL '3 months' = DATE '1991-02-10'
+WHERE CAST(b."DateOnly" + INTERVAL '3 months' AS date) = DATE '1991-02-10'
 """);
     }
 
@@ -132,10 +132,62 @@ WHERE b."DateOnly" + INTERVAL '3 months' = DATE '1991-02-10'
             $"""
 @id='{id}'
 
-SELECT date_part('year', n."DateOnly" + CAST((n."Int"::text || ' years') AS interval))::int AS "Years", date_part('month', n."DateOnly" + CAST((n."Int"::text || ' months') AS interval))::int AS "Months"
+SELECT date_part('year', CAST(n."DateOnly" + CAST((n."Int"::text || ' years') AS interval) AS date))::int AS "Years", date_part('month', CAST(n."DateOnly" + CAST((n."Int"::text || ' months') AS interval) AS date))::int AS "Months"
 FROM "NullableBasicTypesEntities" AS n
 WHERE n."Id" = @id
 LIMIT 2
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task AddYears_and_AddMonths_in_projection()
+    {
+        await AssertQuery(
+            ss => ss.Set<BasicTypesEntity>().Select(b => new
+            {
+                b.Id,
+                Years = b.DateOnly.AddYears(3),
+                Months = b.DateOnly.AddMonths(3)
+            }),
+            elementSorter: e => e.Id,
+            elementAsserter: (e, a) =>
+            {
+                Assert.Equal(e.Years, a.Years);
+                Assert.Equal(e.Months, a.Months);
+            });
+
+        AssertSql(
+            """
+SELECT b."Id", CAST(b."DateOnly" + INTERVAL '3 years' AS date) AS "Years", CAST(b."DateOnly" + INTERVAL '3 months' AS date) AS "Months"
+FROM "BasicTypesEntities" AS b
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task AddMonths_with_parameter_and_AddDays_in_projection()
+    {
+        var months = 13;
+
+        await AssertQuery(
+            ss => ss.Set<BasicTypesEntity>().Select(b => new
+            {
+                b.Id,
+                Months = b.DateOnly.AddMonths(months),
+                MonthsAndDays = b.DateOnly.AddMonths(1).AddDays(1)
+            }),
+            elementSorter: e => e.Id,
+            elementAsserter: (e, a) =>
+            {
+                Assert.Equal(e.Months, a.Months);
+                Assert.Equal(e.MonthsAndDays, a.MonthsAndDays);
+            });
+
+        AssertSql(
+            """
+@months='13'
+
+SELECT b."Id", CAST(b."DateOnly" + CAST((@months::text || ' months') AS interval) AS date) AS "Months", CAST(b."DateOnly" + INTERVAL '1 months' AS date) + 1 AS "MonthsAndDays"
+FROM "BasicTypesEntities" AS b
 """);
     }
 
@@ -247,7 +299,7 @@ WHERE DATE '1990-11-10' + b."TimeOnly" = TIMESTAMP '1990-11-10T15:30:10'
             """
 SELECT b."Id", b."Bool", b."Byte", b."ByteArray", b."DateOnly", b."DateTime", b."DateTimeOffset", b."Decimal", b."Double", b."Enum", b."FlagsEnum", b."Float", b."Guid", b."Int", b."Long", b."Short", b."String", b."TimeOnly", b."TimeSpan"
 FROM "BasicTypesEntities" AS b
-WHERE b."DateOnly" + INTERVAL '1 years' + b."TimeOnly" = TIMESTAMP '2021-01-01T15:30:10'
+WHERE CAST(b."DateOnly" + INTERVAL '1 years' AS date) + b."TimeOnly" = TIMESTAMP '2021-01-01T15:30:10'
 """);
     }
 
