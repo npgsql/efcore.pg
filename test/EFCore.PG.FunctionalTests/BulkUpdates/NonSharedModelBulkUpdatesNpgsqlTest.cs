@@ -290,6 +290,48 @@ SET "ComplexThing_Prop1" = @complex_type_p_Prop1,
 """);
     }
 
+    [ConditionalFact]
+    public async Task Update_json_properties_to_null()
+    {
+        var contextFactory = await InitializeNonSharedTest<DbContext>(
+            onModelCreating: mb => mb.Entity<JsonBlog>().ComplexProperty(b => b.Details).ToJson(),
+            seed: async context =>
+            {
+                context.Add(new JsonBlog { Title = "title", Details = new BlogDetails { Note = "note", Rating = 5 } });
+                await context.SaveChangesAsync();
+            });
+
+        await using var context = contextFactory.CreateDbContext();
+        var blogs = context.Set<JsonBlog>().AsNoTracking();
+
+        await blogs.ExecuteUpdateAsync(s => s.SetProperty(b => b.Details.Note, b => null));
+
+        var blog = await blogs.SingleAsync();
+        Assert.Null(blog.Details.Note);
+        Assert.Equal(5, blog.Details.Rating);
+
+        await blogs.ExecuteUpdateAsync(s => s
+            .SetProperty(b => b.Details.Note, b => b.Title)
+            .SetProperty(b => b.Details.Rating, b => null));
+
+        blog = await blogs.SingleAsync();
+        Assert.Equal("title", blog.Details.Note);
+        Assert.Null(blog.Details.Rating);
+    }
+
+    private class JsonBlog
+    {
+        public int Id { get; set; }
+        public string? Title { get; set; }
+        public required BlogDetails Details { get; set; }
+    }
+
+    private class BlogDetails
+    {
+        public string? Note { get; set; }
+        public int? Rating { get; set; }
+    }
+
     private void AssertSql(params string[] expected)
         => TestSqlLoggerFactory.AssertBaseline(expected);
 
