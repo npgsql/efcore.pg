@@ -25,8 +25,7 @@ public class NpgsqlBulkImporter(
 {
     protected override bool CanExecuteNativeImport(IEntityType entityType, BulkImportOptions? options)
     {
-        if (Connection.DbConnection is not NpgsqlConnection
-            || GetEffectiveTimeout(options).HasValue)
+        if (Connection.DbConnection is not NpgsqlConnection)
         {
             return false;
         }
@@ -49,20 +48,57 @@ public class NpgsqlBulkImporter(
         var columnParameters = GetColumnParameters(reader);
         var commandText = $"COPY {destinationTable} ({columnList}) FROM STDIN (FORMAT BINARY)";
         var connection = (NpgsqlConnection)Connection.DbConnection;
+        var timeout = GetEffectiveTimeout(options);
+        var batchSize = GetBatchSize(options);
+        var shouldManageTransaction = batchSize.HasValue && ShouldManageTransaction();
 
         Connection.Open();
+        IDbContextTransaction? transaction = null;
         try
         {
-            using var importer = connection.BeginBinaryImport(commandText);
-            while (reader.Read())
+            if (shouldManageTransaction)
             {
-                WriteRow(importer, reader, columnParameters);
+                transaction = Connection.BeginTransaction();
             }
 
-            importer.Complete();
+            var hasRow = reader.Read();
+            while (hasRow)
+            {
+                using var importer = connection.BeginBinaryImport(commandText);
+                SetTimeout(importer, timeout);
+
+                var rowsInBatch = 0;
+                while (hasRow)
+                {
+                    WriteRow(importer, reader, columnParameters);
+                    rowsInBatch++;
+
+                    if (batchSize.HasValue && rowsInBatch == batchSize.Value)
+                    {
+                        break;
+                    }
+
+                    hasRow = reader.Read();
+                }
+
+                importer.Complete();
+
+                if (batchSize.HasValue && rowsInBatch == batchSize.Value)
+                {
+                    hasRow = reader.Read();
+                }
+            }
+
+            transaction?.Commit();
+        }
+        catch
+        {
+            transaction?.Rollback();
+            throw;
         }
         finally
         {
+            transaction?.Dispose();
             Connection.Close();
         }
     }
@@ -76,7 +112,7 @@ public class NpgsqlBulkImporter(
         var (destinationTable, storeObject) = GetTableAndStoreObject(entityType, options);
         var reader = CreateReader(entityType, entities, storeObject, options);
 
-        return ExecuteNativeImportAsync(reader, destinationTable, cancellationToken);
+        return ExecuteNativeImportAsync(reader, destinationTable, options, cancellationToken);
     }
 
     protected override Task ExecuteNativeImportAsync<TEntity>(
@@ -88,7 +124,7 @@ public class NpgsqlBulkImporter(
         var (destinationTable, storeObject) = GetTableAndStoreObject(entityType, options);
         var reader = CreateReader(entityType, entities, storeObject, options, cancellationToken);
 
-        return ExecuteNativeImportAsync(reader, destinationTable, cancellationToken);
+        return ExecuteNativeImportAsync(reader, destinationTable, options, cancellationToken);
     }
 
     private EntityDataReader<TEntity> CreateReader<TEntity>(
@@ -128,6 +164,7 @@ public class NpgsqlBulkImporter(
     private async Task ExecuteNativeImportAsync<TEntity>(
         EntityDataReader<TEntity> reader,
         string destinationTable,
+        BulkImportOptions? options,
         CancellationToken cancellationToken)
         where TEntity : class
     {
@@ -137,25 +174,94 @@ public class NpgsqlBulkImporter(
             var columnParameters = GetColumnParameters(reader);
             var commandText = $"COPY {destinationTable} ({columnList}) FROM STDIN (FORMAT BINARY)";
             var connection = (NpgsqlConnection)Connection.DbConnection;
+            var timeout = GetEffectiveTimeout(options);
+            var batchSize = GetBatchSize(options);
+            var shouldManageTransaction = batchSize.HasValue && ShouldManageTransaction();
 
             await Connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            IDbContextTransaction? transaction = null;
             try
             {
-                var importer = await connection.BeginBinaryImportAsync(commandText, cancellationToken).ConfigureAwait(false);
-                await using (importer.ConfigureAwait(false))
+                if (shouldManageTransaction)
                 {
-                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        await WriteRowAsync(importer, reader, columnParameters, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    await importer.CompleteAsync(cancellationToken).ConfigureAwait(false);
+                    transaction = await Connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 }
+
+                var hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                while (hasRow)
+                {
+                    var importer = await connection.BeginBinaryImportAsync(commandText, cancellationToken).ConfigureAwait(false);
+                    await using (importer.ConfigureAwait(false))
+                    {
+                        SetTimeout(importer, timeout);
+
+                        var rowsInBatch = 0;
+                        while (hasRow)
+                        {
+                            await WriteRowAsync(importer, reader, columnParameters, cancellationToken).ConfigureAwait(false);
+                            rowsInBatch++;
+
+                            if (batchSize.HasValue && rowsInBatch == batchSize.Value)
+                            {
+                                break;
+                            }
+
+                            hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                        }
+
+                        await importer.CompleteAsync(cancellationToken).ConfigureAwait(false);
+
+                        if (batchSize.HasValue && rowsInBatch == batchSize.Value)
+                        {
+                            hasRow = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                }
+
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                if (transaction is not null)
+                {
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                }
+
+                throw;
             }
             finally
             {
+                if (transaction is not null)
+                {
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                }
+
                 await Connection.CloseAsync().ConfigureAwait(false);
             }
+        }
+    }
+
+    private bool ShouldManageTransaction()
+    {
+        var transactionEnlistManager = Connection as ITransactionEnlistmentManager;
+        return Connection.CurrentTransaction is null
+            && transactionEnlistManager?.EnlistedTransaction is null
+            && transactionEnlistManager?.CurrentAmbientTransaction is null;
+    }
+
+    private static int? GetBatchSize(BulkImportOptions? options)
+        => options?.BatchSize is { } batchSize
+            ? Math.Max(1, batchSize)
+            : null;
+
+    private static void SetTimeout(NpgsqlBinaryImporter importer, int? timeout)
+    {
+        if (timeout.HasValue)
+        {
+            importer.Timeout = TimeSpan.FromSeconds(timeout.Value);
         }
     }
 
