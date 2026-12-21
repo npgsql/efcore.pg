@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <NETCoreAppMaximumVersion>12.0</NETCoreAppMaximumVersion>
+    <MicrosoftNETCoreAppRefVersion>12.0.0-alpha.1.26521.103</MicrosoftNETCoreAppRefVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <KnownFrameworkReference Update="Microsoft.NETCore.App"
+                              Condition="'$(TargetFramework)' == 'net12.0'"
+                              TargetingPackVersion="$(MicrosoftNETCoreAppRefVersion)" />
+  </ItemGroup>
+</Project>

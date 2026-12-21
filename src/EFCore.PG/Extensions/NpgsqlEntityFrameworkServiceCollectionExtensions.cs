@@ -100,6 +100,7 @@ public static class NpgsqlEntityFrameworkServiceCollectionExtensions
             .TryAdd<IMigrator, NpgsqlMigrator>()
             .TryAdd<IProviderConventionSetBuilder, NpgsqlConventionSetBuilder>()
             .TryAdd<IUpdateSqlGenerator, NpgsqlUpdateSqlGenerator>()
+            .TryAdd<IBulkImporter, NpgsqlBulkImporter>()
             .TryAdd<IModificationCommandFactory, NpgsqlModificationCommandFactory>()
             .TryAdd<IModificationCommandBatchFactory, NpgsqlModificationCommandBatchFactory>()
             .TryAdd<IValueGeneratorSelector, NpgsqlValueGeneratorSelector>()

@@ -99,20 +99,6 @@ FROM (
 """);
     }
 
-    public override async Task FromSql_on_root_composed(bool async)
-    {
-        await base.FromSql_on_root_composed(async);
-
-        AssertSql(
-            """
-SELECT m."Id", m."Name", m."AssociateCollection", m."OptionalAssociate", m."RequiredAssociate"
-FROM (
-    SELECT * FROM "RootEntity"
-) AS m
-WHERE (CAST(m."RequiredAssociate" ->> 'Int' AS integer)) = 8
-""");
-    }
-
     [ConditionalFact]
     public virtual void Check_all_tests_overridden()
         => TestHelpers.AssertAllMethodsOverridden(GetType());
