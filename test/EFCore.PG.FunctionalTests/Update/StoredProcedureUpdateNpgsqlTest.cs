@@ -7,7 +7,7 @@ public class StoredProcedureUpdateNpgsqlTest(NonSharedFixture fixture) : StoredP
 {
     public override async Task Insert_with_output_parameter(bool async)
     {
-        await base.Insert_with_output_parameter(
+        await Insert_with_output_parameter_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Insert"(name text, OUT id int) LANGUAGE plpgsql AS $$
@@ -26,7 +26,7 @@ CALL "Entity_Insert"(@p0, NULL);
 
     public override async Task Insert_twice_with_output_parameter(bool async)
     {
-        await base.Insert_twice_with_output_parameter(
+        await Insert_twice_with_output_parameter_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Insert"(name text, OUT id int) LANGUAGE plpgsql AS $$
@@ -48,7 +48,7 @@ CALL "Entity_Insert"(@p1, NULL);
     public override async Task Insert_with_result_column(bool async)
     {
         var exception =
-            await Assert.ThrowsAsync<InvalidOperationException>(() => base.Insert_with_result_column(async, createSprocSql: ""));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Insert_with_result_column_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureResultColumnsNotSupported(nameof(Entity), nameof(Entity) + "_Insert"), exception.Message);
     }
@@ -56,7 +56,7 @@ CALL "Entity_Insert"(@p1, NULL);
     public override async Task Insert_with_two_result_columns(bool async)
     {
         var exception =
-            await Assert.ThrowsAsync<InvalidOperationException>(() => base.Insert_with_two_result_columns(async, createSprocSql: ""));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Insert_with_two_result_columns_implementation(async, ""));
 
         Assert.Equal(
             NpgsqlStrings.StoredProcedureResultColumnsNotSupported(
@@ -67,7 +67,7 @@ CALL "Entity_Insert"(@p1, NULL);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Insert_with_output_parameter_and_result_column(async, createSprocSql: ""));
+                () => Insert_with_output_parameter_and_result_column_implementation(async, ""));
 
         Assert.Equal(
             NpgsqlStrings.StoredProcedureResultColumnsNotSupported(
@@ -76,7 +76,7 @@ CALL "Entity_Insert"(@p1, NULL);
 
     public override async Task Update(bool async)
     {
-        await base.Update(
+        await Update_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, name text) LANGUAGE plpgsql AS $$
@@ -96,7 +96,7 @@ CALL "Entity_Update"(@p0, @p1);
 
     public override async Task Update_partial(bool async)
     {
-        await base.Update_partial(
+        await Update_partial_implementation(
             async,
             """
 CREATE PROCEDURE "EntityWithAdditionalProperty_Update"(id int, name text, additional_property int) LANGUAGE plpgsql AS $$
@@ -119,7 +119,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, @p1, @p2);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Update_with_output_parameter_and_rows_affected_result_column(async, createSprocSql: ""));
+                () => Update_with_output_parameter_and_rows_affected_result_column_implementation(async, ""));
 
         Assert.Equal(
             NpgsqlStrings.StoredProcedureResultColumnsNotSupported(
@@ -130,7 +130,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, @p1, @p2);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Update_with_output_parameter_and_rows_affected_result_column_concurrency_failure(async, createSprocSql: ""));
+                () => Update_with_output_parameter_and_rows_affected_result_column_concurrency_failure_implementation(async, ""));
 
         Assert.Equal(
             NpgsqlStrings.StoredProcedureResultColumnsNotSupported(
@@ -139,7 +139,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, @p1, @p2);
 
     public override async Task Delete(bool async)
     {
-        await base.Delete(
+        await Delete_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Delete"(id int) LANGUAGE plpgsql AS $$
@@ -158,7 +158,7 @@ CALL "Entity_Delete"(@p0);
 
     public override async Task Delete_and_insert(bool async)
     {
-        await base.Delete_and_insert(
+        await Delete_and_insert_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Insert"(name text, OUT id int) LANGUAGE plpgsql AS $$
@@ -184,7 +184,7 @@ CALL "Entity_Insert"(@p1, NULL);
 
     public override async Task Rows_affected_parameter(bool async)
     {
-        await base.Rows_affected_parameter(
+        await Rows_affected_parameter_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, name text, OUT rows_affected int) LANGUAGE plpgsql AS $$
@@ -205,7 +205,7 @@ CALL "Entity_Update"(@p0, @p1, NULL);
 
     public override async Task Rows_affected_parameter_and_concurrency_failure(bool async)
     {
-        await base.Rows_affected_parameter_and_concurrency_failure(
+        await Rows_affected_parameter_and_concurrency_failure_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, name text, OUT rows_affected int) LANGUAGE plpgsql AS $$
@@ -291,7 +291,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, NULL, NULL, @p1);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_result_column(async, createSprocSql: ""));
+                () => Rows_affected_result_column_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureResultColumnsNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
@@ -300,7 +300,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, NULL, NULL, @p1);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_result_column_and_concurrency_failure(async, createSprocSql: ""));
+                () => Rows_affected_result_column_and_concurrency_failure_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureResultColumnsNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
@@ -309,7 +309,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, NULL, NULL, @p1);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_return_value(async, createSprocSql: ""));
+                () => Rows_affected_return_value_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureReturnValueNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
@@ -318,14 +318,14 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, NULL, NULL, @p1);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_return_value(async, createSprocSql: ""));
+                () => Rows_affected_return_value_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureReturnValueNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
 
     public override async Task Store_generated_concurrency_token_as_in_out_parameter(bool async)
     {
-        await base.Store_generated_concurrency_token_as_in_out_parameter(
+        await Store_generated_concurrency_token_as_in_out_parameter_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, INOUT concurrency_token xid, name text, OUT rows_affected int) LANGUAGE plpgsql AS $$
@@ -347,7 +347,7 @@ CALL "Entity_Update"(@p0, @p1, @p2, NULL);
 
     public override async Task Store_generated_concurrency_token_as_two_parameters(bool async)
     {
-        await base.Store_generated_concurrency_token_as_two_parameters(
+        await Store_generated_concurrency_token_as_two_parameters_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, concurrency_token_in xid, name text, OUT concurrency_token_out xid, OUT rows_affected int) LANGUAGE plpgsql AS $$
@@ -370,7 +370,7 @@ CALL "Entity_Update"(@p0, @p1, @p2, NULL, NULL);
 
     public override async Task User_managed_concurrency_token(bool async)
     {
-        await base.User_managed_concurrency_token(
+        await User_managed_concurrency_token_implementation(
             async,
             """
 CREATE PROCEDURE "EntityWithAdditionalProperty_Update"(id int, concurrency_token_original int, name text, concurrency_token_current int, OUT rows_affected int) LANGUAGE plpgsql AS $$
@@ -393,7 +393,7 @@ CALL "EntityWithAdditionalProperty_Update"(@p0, @p1, @p2, @p3, NULL);
 
     public override async Task Original_and_current_value_on_non_concurrency_token(bool async)
     {
-        await base.Original_and_current_value_on_non_concurrency_token(
+        await Original_and_current_value_on_non_concurrency_token_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Update"(id int, name_current text, name_original text) LANGUAGE plpgsql AS $$
@@ -416,7 +416,7 @@ CALL "Entity_Update"(@p0, @p1, @p2);
 
     public override async Task Input_or_output_parameter_with_input(bool async)
     {
-        await base.Input_or_output_parameter_with_input(
+        await Input_or_output_parameter_with_input_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Insert"(OUT id int, INOUT name text) LANGUAGE plpgsql AS $$
@@ -440,7 +440,7 @@ CALL "Entity_Insert"(NULL, @p0);
 
     public override async Task Input_or_output_parameter_with_output(bool async)
     {
-        await base.Input_or_output_parameter_with_output(
+        await Input_or_output_parameter_with_output_implementation(
             async,
             """
 CREATE PROCEDURE "Entity_Insert"(OUT id int, INOUT name text) LANGUAGE plpgsql AS $$
@@ -466,7 +466,7 @@ CALL "Entity_Insert"(NULL, @p0);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_result_column(async, createSprocSql: ""));
+                () => Rows_affected_result_column_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureResultColumnsNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
@@ -475,14 +475,14 @@ CALL "Entity_Insert"(NULL, @p0);
     {
         var exception =
             await Assert.ThrowsAsync<InvalidOperationException>(
-                () => base.Rows_affected_result_column(async, createSprocSql: ""));
+                () => Rows_affected_result_column_implementation(async, ""));
 
         Assert.Equal(NpgsqlStrings.StoredProcedureResultColumnsNotSupported(nameof(Entity), nameof(Entity) + "_Update"), exception.Message);
     }
 
     public override async Task Tpt_mixed_sproc_and_non_sproc(bool async)
     {
-        await base.Tpt_mixed_sproc_and_non_sproc(
+        await Tpt_mixed_sproc_and_non_sproc_implementation(
             async,
             """
 CREATE PROCEDURE "Parent_Insert"(OUT id int, name text) LANGUAGE plpgsql AS $$
@@ -509,7 +509,7 @@ VALUES (@p1, @p2);
 
     public override async Task Tpc(bool async)
     {
-        await base.Tpc(
+        await Tpc_implementation(
             async,
             """
 CREATE PROCEDURE "Child1_Insert"(OUT id int, name text, child1_property int) LANGUAGE plpgsql AS $$
@@ -529,7 +529,7 @@ CALL "Child1_Insert"(NULL, @p0, @p1);
 
     public override async Task Non_sproc_followed_by_sproc_commands_in_the_same_batch(bool async)
     {
-        await base.Non_sproc_followed_by_sproc_commands_in_the_same_batch(
+        await Non_sproc_followed_by_sproc_commands_in_the_same_batch_implementation(
             async,
             """
 CREATE PROCEDURE "EntityWithAdditionalProperty_Insert"(name text, OUT id int, additional_property int) LANGUAGE plpgsql AS $$
