@@ -282,6 +282,22 @@ EF.Functions.JsonTypeof(e.Customer.Age)                                         
 
 <sup>1</sup> JSON functions which accept a .NET object will not accept .NET scalar values. For example, to pass a scalar to `JsonContains` wrap it in a `JsonElement` or alternatively wrap it in a string. Note: a root level JSON string value requires quotes and escaping `@"""Joe"""`, just as any nested JSON string value would.
 
+### Querying string-valued enums in legacy JSONB mappings
+
+When a legacy POCO is serialized with a custom converter such as `JsonStringEnumConverter`, the enum may be stored as its string name even though EF translates member comparisons using its underlying integer type. For example, comparing `e.Data.Status == Status.Good` against `{"Status":"Good"}` can cause an invalid integer cast in SQL.
+
+Prefer EF's `ToJson()` mapping with an appropriate enum-to-string conversion when possible. If the application needs to retain its legacy JSONB mapping, a JSON containment predicate can express the equality filter without casting the extracted member. Serialize the filter using the same property names and enum representation as the stored JSON:
+
+```csharp
+// Use the serializer options that were used for the stored JSON.
+var filter = JsonSerializer.Serialize(new { Status = Status.Good }, jsonOptions);
+var matches = context.Parents
+    .Where(e => EF.Functions.JsonContains(e.Data, filter))
+    .ToList();
+```
+
+This translates to the PostgreSQL JSONB containment operator (`@>`). It matches the specified property/value in the JSON object; it does not provide enum ordering or range comparisons, and the serialized property name and value must match the stored representation.
+
 ## Indexing JSON columns
 
 Choose an index based on the operators used by your queries: targeted B-tree expression indexes support comparisons on extracted scalar values, while GIN indexes support matching containment, key-existence and JSON-path predicates over `jsonb` values.
