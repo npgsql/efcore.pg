@@ -534,7 +534,8 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
             builder
                 .Append(alterBase)
                 .Append("SET COMPRESSION ")
-                .Append(newCompressionMethod ?? "default");
+                .Append(newCompressionMethod ?? "default")
+                .AppendLine(";");
         }
 
         CheckForOldValueGenerationAnnotation(operation);
