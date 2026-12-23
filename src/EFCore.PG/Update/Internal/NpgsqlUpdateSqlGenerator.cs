@@ -153,9 +153,19 @@ public class NpgsqlUpdateSqlGenerator : UpdateSqlGenerator
             stringBuilder
                 .Append("jsonb_set(")
                 .Append(updateSqlGeneratorHelper.DelimitIdentifier(columnModification.ColumnName))
-                .Append(", '{");
+                .Append(", ");
 
             // PG's jsonb_set requires the path as an array, so we iterate over the structured JsonPath segments.
+            // Use simplified array literal syntax for cleaner SQL, unless a property name could have a special meaning there; note that an
+            // unquoted NULL (in any case) is a null element.
+            var useArrayLiteral = jsonPath.Segments.All(
+                s => s.PropertyName is not { } propertyName
+                    || (propertyName.All(char.IsAsciiLetterOrDigit)
+                        && !propertyName.Equals("NULL", StringComparison.OrdinalIgnoreCase)));
+            var stringTypeMapping = Dependencies.TypeMappingSource.GetMapping(typeof(string));
+
+            stringBuilder.Append(useArrayLiteral ? "'{" : "ARRAY[");
+
             var ordinalIndex = 0;
             var needsComma = false;
             foreach (var segment in jsonPath.Segments)
@@ -165,20 +175,23 @@ public class NpgsqlUpdateSqlGenerator : UpdateSqlGenerator
                     stringBuilder.Append(',');
                 }
 
+                string? element;
                 if (segment.IsArray)
                 {
                     Check.DebugAssert(indices is not null, "Array segment found in JSON path with no indices");
-                    stringBuilder.Append(indices[ordinalIndex++]);
+                    element = indices[ordinalIndex++].ToString();
                 }
                 else
                 {
-                    stringBuilder.Append(segment.PropertyName);
+                    element = segment.PropertyName;
                 }
+
+                stringBuilder.Append(useArrayLiteral ? element : stringTypeMapping.GenerateSqlLiteral(element));
 
                 needsComma = true;
             }
 
-            stringBuilder.Append("}', ");
+            stringBuilder.Append(useArrayLiteral ? "}', " : "]::text[], ");
 
             // TODO: Hack around
             if (columnModification.Value is null)
