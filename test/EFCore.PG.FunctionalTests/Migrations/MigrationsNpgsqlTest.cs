@@ -1666,7 +1666,34 @@ DROP SEQUENCE "People_Id_old_seq";
                 Assert.Equal("pglz", column[NpgsqlAnnotationNames.CompressionMethod]);
             });
 
-        AssertSql("""ALTER TABLE "Blogs" ALTER COLUMN "Title" SET COMPRESSION pglz""");
+        AssertSql("""ALTER TABLE "Blogs" ALTER COLUMN "Title" SET COMPRESSION pglz;""");
+    }
+
+    [Fact]
+    public virtual async Task Alter_column_set_compression_method_and_comment()
+    {
+        if (TestEnvironment.PostgresVersion.IsUnder(14))
+        {
+            return;
+        }
+
+        await Test(
+            builder => builder.Entity("Blogs", e => e.Property<string>("Title")),
+            _ => { },
+            builder => builder.Entity("Blogs").Property<string>("Title").UseCompressionMethod("pglz").HasComment("Some comment"),
+            model =>
+            {
+                var table = Assert.Single(model.Tables);
+                var column = Assert.Single(table.Columns, c => c.Name == "Title");
+                Assert.Equal("pglz", column[NpgsqlAnnotationNames.CompressionMethod]);
+                Assert.Equal("Some comment", column.Comment);
+            });
+
+        AssertSql(
+            """
+ALTER TABLE "Blogs" ALTER COLUMN "Title" SET COMPRESSION pglz;
+COMMENT ON COLUMN "Blogs"."Title" IS 'Some comment';
+""");
     }
 
     [Fact]
@@ -1688,7 +1715,7 @@ DROP SEQUENCE "People_Id_old_seq";
                 Assert.Null(column[NpgsqlAnnotationNames.CompressionMethod]);
             });
 
-        AssertSql("""ALTER TABLE "Blogs" ALTER COLUMN "Title" SET COMPRESSION default""");
+        AssertSql("""ALTER TABLE "Blogs" ALTER COLUMN "Title" SET COMPRESSION default;""");
     }
 
     public override async Task Drop_column()
