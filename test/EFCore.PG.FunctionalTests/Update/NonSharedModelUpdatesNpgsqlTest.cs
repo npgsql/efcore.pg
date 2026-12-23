@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace Microsoft.EntityFrameworkCore.Update;
@@ -224,6 +225,57 @@ FOR EACH ROW EXECUTE FUNCTION raise_store_exception();
         {
             await context.Database.ExecuteSqlRawAsync("DROP FUNCTION raise_store_exception() CASCADE");
         }
+    }
+
+    [ConditionalTheory]
+    [InlineData("a,b")]
+    [InlineData(" a")]
+    [InlineData(@"a\b")]
+    [InlineData("a}b")]
+    [InlineData("a\"b")]
+    [InlineData("a'b")]
+    [InlineData("a\r\nb")]
+    [InlineData("NULL")]
+    public async Task Json_partial_update_with_property_name_requiring_escaping(string propertyName)
+    {
+        var contextFactory = await InitializeNonSharedTest<DbContext>(
+            onModelCreating: mb => mb.Entity<BlogWithPosts>().OwnsMany(
+                b => b.Posts, b =>
+                {
+                    b.ToJson();
+                    b.Property(p => p.Title).HasJsonPropertyName(propertyName);
+                }),
+            onConfiguring: b => b.ConfigureWarnings(w => w.Ignore(RelationalEventId.OwnedEntityMappedToJsonCollectionWarning)),
+            seed: async context =>
+            {
+                context.Add(new BlogWithPosts { Posts = [new() { Title = "First" }, new() { Title = "Second" }] });
+                await context.SaveChangesAsync();
+            });
+
+        await using (var context = contextFactory.CreateDbContext())
+        {
+            var blog = await context.Set<BlogWithPosts>().SingleAsync();
+            blog.Posts[1].Title = "Updated";
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = contextFactory.CreateDbContext())
+        {
+            var json = await context.Database.SqlQuery<string>($"""SELECT "Posts"::text AS "Value" FROM "BlogWithPosts" """).SingleAsync();
+            var properties = JsonDocument.Parse(json).RootElement.EnumerateArray().SelectMany(p => p.EnumerateObject());
+            Assert.Equal([(propertyName, "First"), (propertyName, "Updated")], properties.Select(p => (p.Name, p.Value.GetString()!)));
+        }
+    }
+
+    private class BlogWithPosts
+    {
+        public int Id { get; set; }
+        public List<Post> Posts { get; set; } = [];
+    }
+
+    private class Post
+    {
+        public required string Title { get; set; }
     }
 
     private class SuppressingConcurrencyInterceptor : SaveChangesInterceptor
