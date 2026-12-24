@@ -316,15 +316,23 @@ public class NpgsqlQueryableMethodTranslatingExpressionVisitor : RelationalQuery
         var jsonScalarExpression = new JsonScalarExpression(
             jsonQueryExpression.JsonColumn, jsonQueryExpression.Path, typeof(string), jsonTypeMapping, jsonQueryExpression.IsNullable);
 
+        // jsonb_to_recordset matches its columns to the JSON properties by name, so a property's column can't be renamed. If a property is
+        // called "ordinality", rename the column added by WITH ORDINALITY instead.
+        var ordinalityColumnName = "ordinality";
+        for (var i = 0; columnInfos.Any(ci => ci.Name == ordinalityColumnName); i++)
+        {
+            ordinalityColumnName = "ordinality" + i;
+        }
+
         // Construct the json_to_recordset around the JsonScalarExpression, and wrap it in a SelectExpression
         var jsonToRecordSetExpression = new PgTableValuedFunctionExpression(
-            tableAlias, functionName, [jsonScalarExpression], columnInfos, withOrdinality: true);
+            tableAlias, functionName, [jsonScalarExpression], columnInfos, withOrdinality: true, ordinalityColumnName);
 
 #pragma warning disable EF1001 // SelectExpression constructors are currently internal
         var selectExpression = CreateSelect(
             jsonQueryExpression,
             jsonToRecordSetExpression,
-            "ordinality",
+            ordinalityColumnName,
             typeof(int),
             _typeMappingSource.FindMapping(typeof(int))!);
 #pragma warning restore EF1001 // Internal EF Core API usage.

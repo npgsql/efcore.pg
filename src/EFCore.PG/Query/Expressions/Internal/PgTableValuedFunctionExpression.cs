@@ -26,7 +26,8 @@ public class PgTableValuedFunctionExpression(
     string name,
     IReadOnlyList<Expression> arguments,
     IReadOnlyList<PgTableValuedFunctionExpression.ColumnInfo>? columnInfos = null,
-    bool withOrdinality = true) : TableValuedFunctionExpression(alias, name, schema: null, builtIn: true, arguments), IEquatable<PgTableValuedFunctionExpression>
+    bool withOrdinality = true,
+    string ordinalityColumnName = "ordinality") : TableValuedFunctionExpression(alias, name, schema: null, builtIn: true, arguments), IEquatable<PgTableValuedFunctionExpression>
 {
     /// <summary>
     ///     The name of the column to be projected out from the <c>unnest</c> call.
@@ -50,11 +51,23 @@ public class PgTableValuedFunctionExpression(
     /// </remarks>
     public virtual bool WithOrdinality { get; } = withOrdinality;
 
+    /// <summary>
+    ///     The name of the ordinality column. This differs from PostgreSQL's default of <c>ordinality</c> only when one of the
+    ///     <see cref="ColumnInfos" /> already uses that name.
+    /// </summary>
+    /// <remarks>
+    ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
+    ///     the same compatibility standards as public APIs. It may be changed or removed without notice in
+    ///     any release. You should only use it directly in your code with extreme caution and knowing that
+    ///     doing so can result in application failures when updating to a new Entity Framework Core release.
+    /// </remarks>
+    public virtual string OrdinalityColumnName { get; } = ordinalityColumnName;
+
     /// <inheritdoc />
     protected override Expression VisitChildren(ExpressionVisitor visitor)
         => visitor.VisitAndConvert(Arguments) is var visitedArguments && visitedArguments == Arguments
             ? this
-            : new PgTableValuedFunctionExpression(Alias, Name, visitedArguments, ColumnInfos, WithOrdinality);
+            : new PgTableValuedFunctionExpression(Alias, Name, visitedArguments, ColumnInfos, WithOrdinality, OrdinalityColumnName);
 
     /// <summary>
     ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
@@ -65,7 +78,7 @@ public class PgTableValuedFunctionExpression(
     public override PgTableValuedFunctionExpression Update(IReadOnlyList<Expression> arguments)
         => arguments.SequenceEqual(Arguments, ReferenceEqualityComparer.Instance)
             ? this
-            : new PgTableValuedFunctionExpression(Alias, Name, arguments, ColumnInfos, WithOrdinality);
+            : new PgTableValuedFunctionExpression(Alias, Name, arguments, ColumnInfos, WithOrdinality, OrdinalityColumnName);
 
     /// <inheritdoc />
     public override TableExpressionBase Clone(string? alias, ExpressionVisitor cloningExpressionVisitor)
@@ -78,12 +91,12 @@ public class PgTableValuedFunctionExpression(
 
         // Without ColumnInfos (e.g. unnest), PostgreSQL ties the output column name to the table alias, so preserve it.
         // With explicit ColumnInfos (e.g. jsonb_to_recordset), apply the clone alias to keep FROM references consistent.
-        return new PgTableValuedFunctionExpression(ColumnInfos is null ? Alias : alias!, Name, arguments, ColumnInfos, WithOrdinality);
+        return new PgTableValuedFunctionExpression(ColumnInfos is null ? Alias : alias!, Name, arguments, ColumnInfos, WithOrdinality, OrdinalityColumnName);
     }
 
     /// <inheritdoc />
     public override PgTableValuedFunctionExpression WithAlias(string newAlias)
-        => new(newAlias, Name, Arguments, ColumnInfos, WithOrdinality);
+        => new(newAlias, Name, Arguments, ColumnInfos, WithOrdinality, OrdinalityColumnName);
 
     /// <summary>
     ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
@@ -92,7 +105,7 @@ public class PgTableValuedFunctionExpression(
     ///     doing so can result in application failures when updating to a new Entity Framework Core release.
     /// </summary>
     public virtual PgTableValuedFunctionExpression WithColumnInfos(IReadOnlyList<ColumnInfo> columnInfos)
-        => new(Alias, Name, Arguments, columnInfos, WithOrdinality);
+        => new(Alias, Name, Arguments, columnInfos, WithOrdinality, OrdinalityColumnName);
 
     /// <inheritdoc />
     protected override void Print(ExpressionPrinter expressionPrinter)
@@ -150,7 +163,8 @@ public class PgTableValuedFunctionExpression(
             && (
                 expression.ColumnInfos is null && ColumnInfos is null
                 || expression.ColumnInfos is not null && ColumnInfos is not null && expression.ColumnInfos.SequenceEqual(ColumnInfos))
-            && WithOrdinality == expression.WithOrdinality;
+            && WithOrdinality == expression.WithOrdinality
+            && OrdinalityColumnName == expression.OrdinalityColumnName;
 
     /// <inheritdoc />
     public override int GetHashCode()

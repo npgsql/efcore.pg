@@ -1319,6 +1319,16 @@ public class NpgsqlQuerySqlGenerator : QuerySqlGenerator
             GenerateColumnDefinition();
 
             Sql.Append(") WITH ORDINALITY AS ").Append(_sqlGenerationHelper.DelimitIdentifier(tableValuedFunctionExpression.Alias));
+
+            // The ordinality column can only be renamed through the alias's column list, where it comes after all the other columns.
+            if (tableValuedFunctionExpression.OrdinalityColumnName != "ordinality")
+            {
+                Sql.Append("(");
+                GenerateList(
+                    [.. columnInfos.Select(ci => ci.Name), tableValuedFunctionExpression.OrdinalityColumnName],
+                    name => Sql.Append(_sqlGenerationHelper.DelimitIdentifier(name)));
+                Sql.Append(")");
+            }
         }
         else
         {
