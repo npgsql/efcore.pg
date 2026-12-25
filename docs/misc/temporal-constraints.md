@@ -121,6 +121,8 @@ FOREIGN KEY (employee_id, PERIOD assignment_period)
 REFERENCES employees (employee_id, PERIOD valid_period);
 ```
 
+PostgreSQL doesn't support `ON DELETE` actions for temporal foreign keys, so `WithPeriod()` sets the delete behavior to `NoAction`. Configuring `Cascade`, `SetNull`, `SetDefault` or `Restrict` with `OnDelete()` throws an exception, but client-side behaviors such as `ClientCascade` can be used.
+
 With this constraint:
 
 ```sql
