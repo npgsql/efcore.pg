@@ -11,13 +11,8 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Metadata.Conventions;
 public class NpgsqlPeriodConvention(
     ProviderConventionSetBuilderDependencies dependencies,
     RelationalConventionSetBuilderDependencies relationalDependencies)
-    : IForeignKeyAnnotationChangedConvention
+    : CascadeDeleteConvention(dependencies), IForeignKeyAnnotationChangedConvention
 {
-    /// <summary>
-    ///     Dependencies for this service.
-    /// </summary>
-    protected virtual ProviderConventionSetBuilderDependencies Dependencies { get; } = dependencies;
-
     /// <summary>
     ///     Relational provider-specific dependencies for this service.
     /// </summary>
@@ -31,9 +26,13 @@ public class NpgsqlPeriodConvention(
         IConventionAnnotation? oldAnnotation,
         IConventionContext<IConventionAnnotation> context)
     {
-        if (name == NpgsqlAnnotationNames.Period && annotation?.Value is true)
+        if (name == NpgsqlAnnotationNames.Period)
         {
-            relationshipBuilder.OnDelete(DeleteBehavior.NoAction);
+            relationshipBuilder.OnDelete(GetTargetDeleteBehavior(relationshipBuilder.Metadata));
         }
     }
+
+    /// <inheritdoc />
+    protected override DeleteBehavior GetTargetDeleteBehavior(IConventionForeignKey foreignKey)
+        => foreignKey.GetPeriod() == true ? DeleteBehavior.NoAction : base.GetTargetDeleteBehavior(foreignKey);
 }
