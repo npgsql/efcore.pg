@@ -3133,6 +3133,85 @@ FROM "PrimitiveCollectionsEntity" AS p
     }
 
     [ConditionalFact]
+    public virtual async Task Array_remove_in_Count_with_predicate()
+    {
+        await AssertQuery(ss => ss.Set<PrimitiveCollectionsEntity>().Where(e => e.Ints.Count(i => i != 1) == 1));
+
+        AssertSql("""
+SELECT p."Id", p."Bool", p."Bools", p."DateTime", p."DateTimes", p."Enum", p."Enums", p."Int", p."Ints", p."NullableInt", p."NullableInts", p."NullableString", p."NullableStrings", p."NullableWrappedId", p."NullableWrappedIdWithNullableComparer", p."String", p."Strings", p."WrappedId"
+FROM "PrimitiveCollectionsEntity" AS p
+WHERE (
+    SELECT count(*)::int
+    FROM unnest(array_remove(p."Ints", 1)) AS i(value)) = 1
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task Array_remove_in_Count_with_predicate_projection()
+    {
+        await AssertQuery(
+            ss => ss.Set<PrimitiveCollectionsEntity>().Select(e => new
+            {
+                e.Id,
+                Count = e.Ints.Count(i => i != 1),
+                LongCount = e.Ints.LongCount(i => i != 1)
+            }));
+
+        AssertSql("""
+SELECT p."Id", (
+    SELECT count(*)::int
+    FROM unnest(array_remove(p."Ints", 1)) AS i(value)) AS "Count", (
+    SELECT count(*)
+    FROM unnest(array_remove(p."Ints", 1)) AS i0(value)) AS "LongCount"
+FROM "PrimitiveCollectionsEntity" AS p
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task Array_remove_in_Count_with_null_predicate()
+    {
+        await AssertQuery(
+            ss => ss.Set<PrimitiveCollectionsEntity>().Where(e => e.NullableInts.Count(i => i != null) < e.NullableInts.Length));
+
+        AssertSql("""
+SELECT p."Id", p."Bool", p."Bools", p."DateTime", p."DateTimes", p."Enum", p."Enums", p."Int", p."Ints", p."NullableInt", p."NullableInts", p."NullableString", p."NullableStrings", p."NullableWrappedId", p."NullableWrappedIdWithNullableComparer", p."String", p."Strings", p."WrappedId"
+FROM "PrimitiveCollectionsEntity" AS p
+WHERE (
+    SELECT count(*)::int
+    FROM unnest(array_remove(p."NullableInts", NULL)) AS n(value)) < cardinality(p."NullableInts")
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task Array_remove_in_Any_with_predicate()
+    {
+        await AssertQuery(ss => ss.Set<PrimitiveCollectionsEntity>().Where(e => e.Ints.Any(i => i != 1)));
+
+        AssertSql("""
+SELECT p."Id", p."Bool", p."Bools", p."DateTime", p."DateTimes", p."Enum", p."Enums", p."Int", p."Ints", p."NullableInt", p."NullableInts", p."NullableString", p."NullableStrings", p."NullableWrappedId", p."NullableWrappedIdWithNullableComparer", p."String", p."Strings", p."WrappedId"
+FROM "PrimitiveCollectionsEntity" AS p
+WHERE EXISTS (
+    SELECT 1
+    FROM unnest(array_remove(p."Ints", 1)) AS i(value))
+""");
+    }
+
+    [ConditionalFact]
+    public virtual async Task Array_remove_in_FirstOrDefault_with_predicate()
+    {
+        await AssertQuery(ss => ss.Set<PrimitiveCollectionsEntity>().Where(e => e.Ints.FirstOrDefault(i => i != 1) == 10));
+
+        AssertSql("""
+SELECT p."Id", p."Bool", p."Bools", p."DateTime", p."DateTimes", p."Enum", p."Enums", p."Int", p."Ints", p."NullableInt", p."NullableInts", p."NullableString", p."NullableStrings", p."NullableWrappedId", p."NullableWrappedIdWithNullableComparer", p."String", p."Strings", p."WrappedId"
+FROM "PrimitiveCollectionsEntity" AS p
+WHERE COALESCE((
+    SELECT i.value
+    FROM unnest(array_remove(p."Ints", 1)) AS i(value)
+    LIMIT 1), 0) = 10
+""");
+    }
+
+    [ConditionalFact]
     public async Task Concat_nullable_arrays()
     {
         var contextFactory = await InitializeNonSharedTest<TestContext>(

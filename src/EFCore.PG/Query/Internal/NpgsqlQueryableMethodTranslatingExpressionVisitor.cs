@@ -1211,12 +1211,15 @@ public class NpgsqlQueryableMethodTranslatingExpressionVisitor : RelationalQuery
 
 #pragma warning disable EF1001 // SelectExpression constructors are currently internal
             var tableAlias = ((SelectExpression)source.QueryExpression).Tables[0].Alias!;
+            var (ordinalityColumn, ordinalityComparer) = GenerateOrdinalityIdentifier(tableAlias);
             var selectExpression = new SelectExpression(
                 [new PgUnnestExpression(tableAlias, simplifiedTranslation, "value")],
                 new ColumnExpression("value", tableAlias, projectedColumn.Type, projectedColumn.TypeMapping, projectedColumn.IsNullable),
-                [GenerateOrdinalityIdentifier(tableAlias)],
+                [(ordinalityColumn, ordinalityComparer)],
                 _queryCompilationContext.SqlAliasManager);
 #pragma warning restore EF1001 // Internal EF Core API usage.
+
+            selectExpression.AppendOrdering(new OrderingExpression(ordinalityColumn, ascending: true));
 
             // TODO: Simplify by using UpdateQueryExpression after https://github.com/dotnet/efcore/issues/31511
             Expression shaperExpression = new ProjectionBindingExpression(
@@ -1231,7 +1234,8 @@ public class NpgsqlQueryableMethodTranslatingExpressionVisitor : RelationalQuery
                 shaperExpression = Expression.Convert(shaperExpression, source.ShaperExpression.Type);
             }
 
-            return new ShapedQueryExpression(selectExpression, shaperExpression);
+            // Operators with a predicate (e.g. Count, Any) call this with a scalar cardinality, which must be preserved.
+            return source.Update(selectExpression, shaperExpression);
         }
 
         return base.TranslateWhere(source, predicate);
