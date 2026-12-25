@@ -274,6 +274,9 @@
   <data name="PeriodRequiresWithoutOverlapsOnPrincipal" xml:space="preserve">
     <value>PERIOD on foreign key '{foreignKeyName}' in entity type '{entityType}' requires the referenced {principalKeyName} in entity type '{principalEntityType}' to be configured with WITHOUT OVERLAPS.</value>
   </data>
+  <data name="PeriodUnsupportedDeleteBehavior" xml:space="preserve">
+    <value>PERIOD on foreign key '{foreignKeyName}' in entity type '{entityType}' can't be used with the delete behavior '{deleteBehavior}', since PostgreSQL doesn't support ON DELETE actions for temporal foreign keys. Use 'NoAction' or one of the 'Client' behaviors instead.</value>
+  </data>
   <data name="WithoutOverlapsRequiresPostgres18" xml:space="preserve">
     <value>WITHOUT OVERLAPS on {keyOrIndexName} in entity type '{entityType}' requires PostgreSQL 18.0 or later. If you're targeting an older version, remove the `WithoutOverlaps()` configuration call. Otherwise, set PostgreSQL compatibility mode by calling 'optionsBuilder.UseNpgsql(..., o =&gt; o.SetPostgresVersion(18, 0))' in your model's OnConfiguring.</value>
   </data>

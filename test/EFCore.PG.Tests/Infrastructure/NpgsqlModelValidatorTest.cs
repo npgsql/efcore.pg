@@ -54,6 +54,62 @@ public class NpgsqlModelValidatorTest
             modelBuilder);
     }
 
+    [ConditionalTheory]
+    [InlineData(DeleteBehavior.Cascade, false)]
+    [InlineData(DeleteBehavior.SetNull, false)]
+    [InlineData(DeleteBehavior.SetDefault, false)]
+    [InlineData(DeleteBehavior.Restrict, false)]
+    [InlineData(DeleteBehavior.NoAction, true)]
+    [InlineData(DeleteBehavior.ClientSetNull, true)]
+    [InlineData(DeleteBehavior.ClientSetDefault, true)]
+    [InlineData(DeleteBehavior.ClientCascade, true)]
+    [InlineData(DeleteBehavior.ClientNoAction, true)]
+    [InlineData(DeleteBehavior.Cascade, true, false)]
+    public void Validates_delete_behavior_of_Period_foreign_key(DeleteBehavior deleteBehavior, bool valid, bool constrained = true)
+    {
+        var modelBuilder = CreateConventionModelBuilder(
+            o => o.UseNpgsql("Host=localhost", npgsqlOptions => npgsqlOptions.SetPostgresVersion(18, 0)));
+
+        modelBuilder.Entity<PrincipalWithRangePeriod>().HasKey(e => new { e.Id, e.Period }).WithoutOverlaps();
+        modelBuilder.Entity<DependentWithRangePeriod>().HasOne<PrincipalWithRangePeriod>().WithMany()
+            .HasForeignKey(e => new { e.PrincipalId, e.Period })
+            .WithPeriod()
+            .OnDelete(deleteBehavior)
+            .IsConstrained(constrained);
+
+        if (valid)
+        {
+            Validate(modelBuilder);
+        }
+        else
+        {
+            VerifyError(
+                $"PERIOD on foreign key '{{'PrincipalId', 'Period'}}' in entity type 'DependentWithRangePeriod' can't be used with the delete behavior '{deleteBehavior}', since PostgreSQL doesn't support ON DELETE actions for temporal foreign keys.",
+                modelBuilder);
+        }
+    }
+
+    [ConditionalFact]
+    public void Period_foreign_key_keeps_NoAction_by_convention()
+    {
+        var modelBuilder = CreateConventionModelBuilder(
+            o => o.UseNpgsql("Host=localhost", npgsqlOptions => npgsqlOptions.SetPostgresVersion(18, 0)));
+
+        modelBuilder.Entity<PrincipalWithRangePeriod>().HasKey(e => new { e.Id, e.Period }).WithoutOverlaps();
+        var relationship = modelBuilder.Entity<DependentWithRangePeriod>().HasOne<PrincipalWithRangePeriod>().WithMany()
+            .HasForeignKey(e => new { e.PrincipalId, e.Period })
+            .WithPeriod();
+        Assert.Equal(DeleteBehavior.NoAction, relationship.Metadata.DeleteBehavior);
+
+        // Changes that make EF reconsider the default delete behavior
+        relationship = relationship.IsRequired();
+        Assert.Equal(DeleteBehavior.NoAction, relationship.Metadata.DeleteBehavior);
+        relationship = relationship.HasForeignKey(e => new { e.OtherPrincipalId, e.Period });
+        Assert.Equal(DeleteBehavior.NoAction, relationship.Metadata.DeleteBehavior);
+
+        Validate(modelBuilder);
+    }
+
     [ConditionalFact]
     public void Throws_for_Period_on_foreign_key_without_without_overlaps_on_principal()
     {
@@ -102,6 +158,20 @@ public class NpgsqlModelValidatorTest
         public int Id { get; set; }
         public int PrincipalId { get; set; }
         public int Period { get; set; }
+    }
+
+    private class PrincipalWithRangePeriod
+    {
+        public int Id { get; set; }
+        public NpgsqlRange<DateTime> Period { get; set; }
+    }
+
+    private class DependentWithRangePeriod
+    {
+        public int Id { get; set; }
+        public int? PrincipalId { get; set; }
+        public int OtherPrincipalId { get; set; }
+        public NpgsqlRange<DateTime> Period { get; set; }
     }
 
     protected virtual TestHelpers.TestModelBuilder CreateConventionModelBuilder(

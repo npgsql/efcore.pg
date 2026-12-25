@@ -378,5 +378,14 @@ public class NpgsqlModelValidator(
                     lastProperty.Name,
                     lastProperty.ClrType.ShortDisplayName()));
         }
+
+        // Check that the delete behavior doesn't generate an ON DELETE action
+        if (foreignKey.IsConstrained
+            && foreignKey.DeleteBehavior
+                is DeleteBehavior.Cascade or DeleteBehavior.SetNull or DeleteBehavior.SetDefault or DeleteBehavior.Restrict)
+        {
+            throw new InvalidOperationException(
+                NpgsqlStrings.PeriodUnsupportedDeleteBehavior(fkName, entityType.DisplayName(), foreignKey.DeleteBehavior));
+        }
     }
 }
