@@ -808,6 +808,19 @@ WHERE
     }
 
     /// <summary>
+    ///     Adds the deferrability of a constraint record from <c>pg_constraint</c> to the constraint, if it's deferrable.
+    /// </summary>
+    private static void AddDeferrability(Annotatable constraint, DbDataRecord record)
+    {
+        if (record.GetFieldValue<bool>("condeferrable"))
+        {
+            constraint[NpgsqlAnnotationNames.Deferrability] = record.GetFieldValue<bool>("condeferred")
+                ? ConstraintDeferrability.InitiallyDeferred
+                : ConstraintDeferrability.InitiallyImmediate;
+        }
+    }
+
+    /// <summary>
     ///     Queries the database for defined constraints and registers them with the model.
     /// </summary>
     private static void GetConstraints(
@@ -833,6 +846,9 @@ SELECT
   frncls.relname AS fr_relname,
   confkey,
   confdeltype::text,
+  confupdtype::text,
+  condeferrable,
+  condeferred,
   {(supportsConperiod ? "con.conperiod" : "false AS conperiod")}
 FROM pg_class AS cls
 JOIN pg_namespace AS ns ON ns.oid = cls.relnamespace
@@ -899,6 +915,8 @@ WHERE
                 {
                     primaryKey[NpgsqlAnnotationNames.WithoutOverlaps] = true;
                 }
+
+                AddDeferrability(primaryKey, primaryKeyRecord);
 
                 table.PrimaryKey = primaryKey;
                 PkEnd: ;
@@ -969,6 +987,14 @@ WHERE
                     foreignKey[NpgsqlAnnotationNames.Period] = true;
                 }
 
+                AddDeferrability(foreignKey, foreignKeyRecord);
+
+                if (ConvertToReferentialAction(foreignKeyRecord.GetFieldValue<string>("confupdtype")) is var onUpdateAction
+                    and not ReferentialAction.NoAction)
+                {
+                    foreignKey[NpgsqlAnnotationNames.OnUpdateAction] = onUpdateAction;
+                }
+
                 table.ForeignKeys.Add(foreignKey);
                 ForeignKeyEnd: ;
             }
@@ -999,6 +1025,10 @@ WHERE
                 {
                     uniqueConstraint[NpgsqlAnnotationNames.WithoutOverlaps] = true;
                 }
+
+                // Deferrability isn't reverse engineered for unique constraints: EF scaffolds them as unique indexes, which can't be
+                // deferrable, and a deferrable unique constraint can't be referenced by a foreign key, so it never becomes an
+                // alternate key.
 
                 table.UniqueConstraints.Add(uniqueConstraint);
                 constraintIndexes.Add(record.GetValueOrDefault<uint>("conindid"));

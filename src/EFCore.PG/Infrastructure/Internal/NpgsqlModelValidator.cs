@@ -32,6 +32,7 @@ public class NpgsqlModelValidator(
         base.Validate(model, logger);
 
         ValidateIdentityVersionCompatibility(model);
+        ValidateSharedForeignKeyConstraints(model);
     }
 
     /// <summary>
@@ -229,6 +230,15 @@ public class NpgsqlModelValidator(
         {
             ValidateWithoutOverlapsKey(key);
         }
+
+        // An abstract base type doesn't have a table with TPC, but the key is still mapped to the derived types' tables
+        var deferrability = StoreObjectIdentifier.Create(key.DeclaringEntityType, StoreObjectType.Table) is { } table
+            ? key.GetDeferrability(table)
+            : key.GetDeferrability();
+        if (deferrability != ConstraintDeferrability.NotDeferrable)
+        {
+            ValidateDeferrableKey(key);
+        }
     }
 
     /// <inheritdoc />
@@ -312,6 +322,135 @@ public class NpgsqlModelValidator(
         }
     }
 
+    /// <inheritdoc />
+    protected override void ValidateCompatible(
+        IKey key,
+        IKey duplicateKey,
+        string keyName,
+        in StoreObjectIdentifier table,
+        IDiagnosticsLogger<DbLoggerCategory.Model.Validation> logger)
+    {
+        base.ValidateCompatible(key, duplicateKey, keyName, table, logger);
+
+        if (key.GetDeferrability(table) != duplicateKey.GetDeferrability(table))
+        {
+            throw new InvalidOperationException(
+                NpgsqlStrings.DuplicateKeyDeferrabilityMismatch(
+                    key.Properties.Format(),
+                    key.DeclaringEntityType.DisplayName(),
+                    duplicateKey.Properties.Format(),
+                    duplicateKey.DeclaringEntityType.DisplayName(),
+                    table.DisplayName(),
+                    keyName,
+                    key.GetDeferrability(table),
+                    duplicateKey.GetDeferrability(table)));
+        }
+    }
+
+    /// <summary>
+    ///     Validates that foreign keys mapped to the same constraint have the same deferrability and <c>ON UPDATE</c> action. EF's
+    ///     validation of foreign keys sharing a constraint only finds constraints referencing the principal's main table, not an
+    ///     entity splitting fragment.
+    /// </summary>
+    protected virtual void ValidateSharedForeignKeyConstraints(IModel model)
+    {
+        var constraints = new Dictionary<(StoreObjectIdentifier Table, string Name), IForeignKey>();
+
+        foreach (var foreignKey in model.GetEntityTypes().SelectMany(e => e.GetDeclaredForeignKeys()))
+        {
+            foreach (var (table, name) in GetForeignKeyConstraints(foreignKey))
+            {
+                if (constraints.TryAdd((table, name), foreignKey))
+                {
+                    continue;
+                }
+
+                var duplicateForeignKey = constraints[(table, name)];
+                if (foreignKey.GetDeferrability() != duplicateForeignKey.GetDeferrability())
+                {
+                    throw new InvalidOperationException(
+                        NpgsqlStrings.DuplicateForeignKeyDeferrabilityMismatch(
+                            foreignKey.Properties.Format(),
+                            foreignKey.DeclaringEntityType.DisplayName(),
+                            duplicateForeignKey.Properties.Format(),
+                            duplicateForeignKey.DeclaringEntityType.DisplayName(),
+                            table.DisplayName(),
+                            name,
+                            foreignKey.GetDeferrability(),
+                            duplicateForeignKey.GetDeferrability()));
+                }
+
+                if (foreignKey.GetOnUpdateAction() != duplicateForeignKey.GetOnUpdateAction())
+                {
+                    throw new InvalidOperationException(
+                        NpgsqlStrings.DuplicateForeignKeyOnUpdateMismatch(
+                            foreignKey.Properties.Format(),
+                            foreignKey.DeclaringEntityType.DisplayName(),
+                            duplicateForeignKey.Properties.Format(),
+                            duplicateForeignKey.DeclaringEntityType.DisplayName(),
+                            table.DisplayName(),
+                            name,
+                            foreignKey.GetOnUpdateAction(),
+                            duplicateForeignKey.GetOnUpdateAction()));
+                }
+            }
+        }
+    }
+
+    private static void ValidateDeferrableKey(IKey key)
+    {
+        // PostgreSQL requires the constraint referenced by a foreign key to be NOT DEFERRABLE.
+        foreach (var foreignKey in key.GetReferencingForeignKeys())
+        {
+            if (GetForeignKeyConstraints(foreignKey).Any())
+            {
+                throw new InvalidOperationException(
+                    NpgsqlStrings.DeferrableKeyReferencedByForeignKey(
+                        key.IsPrimaryKey() ? "primary key" : $"alternate key {key.Properties.Format()}",
+                        key.DeclaringEntityType.DisplayName(),
+                        foreignKey.Properties.Format(),
+                        foreignKey.DeclaringEntityType.DisplayName()));
+            }
+        }
+    }
+
+    // Returns the tables and names of the constraints a foreign key is mapped to, like EF's relational model: for each table the
+    // dependent is mapped to (including entity splitting fragments, base types' tables with TPT and derived types' tables with TPC),
+    // the first table the principal is mapped to (its own and base types' tables before fragments) where the foreign key has a
+    // constraint name. That requires the foreign key and principal key columns to be in those tables, and excludes unconstrained
+    // relationships, table splitting links and foreign keys to or from views.
+    private static IEnumerable<(StoreObjectIdentifier Table, string Name)> GetForeignKeyConstraints(IForeignKey foreignKey)
+    {
+        var dependentTypes = foreignKey.DeclaringEntityType.GetMappingStrategy() == RelationalAnnotationNames.TpcMappingStrategy
+            ? foreignKey.DeclaringEntityType.GetDerivedTypesInclusive()
+            : foreignKey.DeclaringEntityType.GetAllBaseTypesInclusiveAscending();
+        var principalTypes = foreignKey.PrincipalEntityType.GetAllBaseTypesInclusiveAscending().ToList();
+        var principalTables = principalTypes.SelectMany(GetTable).Concat(principalTypes.SelectMany(GetFragments)).ToList();
+
+        foreach (var table in dependentTypes.SelectMany(t => GetTable(t).Concat(GetFragments(t))).Distinct())
+        {
+            foreach (var principalTable in principalTables)
+            {
+                if (foreignKey.GetConstraintName(table, principalTable) is { } name)
+                {
+                    yield return (table, name);
+                    break;
+                }
+            }
+        }
+
+        static IEnumerable<StoreObjectIdentifier> GetTable(IEntityType entityType)
+        {
+            if (StoreObjectIdentifier.Create(entityType, StoreObjectType.Table) is { } table)
+            {
+                yield return table;
+            }
+        }
+
+        static IEnumerable<StoreObjectIdentifier> GetFragments(IEntityType entityType)
+            => entityType.GetMappingFragments(StoreObjectType.Table).Select(f => f.StoreObject);
+    }
+
     private void ValidateWithoutOverlapsKey(IKey key)
     {
         var keyName = key.IsPrimaryKey() ? "primary key" : $"alternate key {key.Properties.Format()}";
@@ -350,6 +489,12 @@ public class NpgsqlModelValidator(
         {
             throw new InvalidOperationException(
                 NpgsqlStrings.PeriodRequiresPostgres18(fkName, entityType.DisplayName()));
+        }
+
+        if (foreignKey.GetOnUpdateAction() is var onUpdateAction and not ReferentialAction.NoAction)
+        {
+            throw new InvalidOperationException(
+                NpgsqlStrings.PeriodOnUpdateNotSupported(fkName, entityType.DisplayName(), onUpdateAction));
         }
 
         // Check that the principal key has WITHOUT OVERLAPS (check this before range type)

@@ -63,7 +63,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
 
         try
         {
-            results = base.Generate(operations, model, options);
+            results = base.Generate(AddDeferredConstraintChecks(), model, options);
 
             AddSequenceBumpingForSeeding();
 
@@ -72,6 +72,40 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         finally
         {
             _operations = null!;
+        }
+
+        // Changing data can leave checks of deferred constraints pending, and PostgreSQL can't alter a table in that state, except to rename
+        // it or its columns. So check the constraints before altering a table whose data was changed.
+        IReadOnlyList<MigrationOperation> AddDeferredConstraintChecks()
+        {
+            var newOperations = new List<MigrationOperation>();
+            var changedTables = new HashSet<(string?, string)>();
+
+            foreach (var operation in operations)
+            {
+                if (operation is InsertDataOperation or UpdateDataOperation or DeleteDataOperation)
+                {
+                    var dataOperation = (ITableMigrationOperation)operation;
+                    changedTables.Add((dataOperation.Schema, dataOperation.Table));
+                }
+                else if (operation is ITableMigrationOperation tableOperation
+                    and not (RenameTableOperation or RenameColumnOperation)
+                    && changedTables.Contains((tableOperation.Schema, tableOperation.Table))
+                    && HasDeferredConstraints())
+                {
+                    newOperations.Add(new SqlOperation { Sql = "SET CONSTRAINTS ALL IMMEDIATE;" });
+                    changedTables.Clear();
+                }
+
+                newOperations.Add(operation);
+            }
+
+            return newOperations;
+
+            bool HasDeferredConstraints()
+                => model?.GetRelationalModel().Tables
+                    .SelectMany(t => t.ForeignKeyConstraints.Concat<IAnnotatable>(t.UniqueConstraints))
+                    .Any(c => c[NpgsqlAnnotationNames.Deferrability] is ConstraintDeferrability.InitiallyDeferred) == true;
         }
 
         void AddSequenceBumpingForSeeding()
@@ -1699,6 +1733,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1727,6 +1762,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1780,16 +1816,39 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
             builder.Append(")");
         }
 
-        if (operation.OnUpdate != ReferentialAction.NoAction)
+        // Hand-written migrations set OnUpdate. The model's action is only available as an annotation until Entity Framework Core 12.
+        var onUpdate = operation.OnUpdate != ReferentialAction.NoAction
+            ? operation.OnUpdate
+            : (ReferentialAction?)operation[NpgsqlAnnotationNames.OnUpdateAction] ?? ReferentialAction.NoAction;
+        if (onUpdate != ReferentialAction.NoAction)
         {
             builder.Append(" ON UPDATE ");
-            ForeignKeyAction(operation.OnUpdate, builder);
+            ForeignKeyAction(onUpdate, builder);
         }
 
         if (operation.OnDelete != ReferentialAction.NoAction)
         {
             builder.Append(" ON DELETE ");
             ForeignKeyAction(operation.OnDelete, builder);
+        }
+
+        Deferrability(operation, builder);
+    }
+
+    private static void Deferrability(MigrationOperation operation, MigrationCommandListBuilder builder)
+    {
+        switch (operation[NpgsqlAnnotationNames.Deferrability])
+        {
+            case null or ConstraintDeferrability.NotDeferrable:
+                break;
+            case ConstraintDeferrability.InitiallyImmediate:
+                builder.Append(" DEFERRABLE INITIALLY IMMEDIATE");
+                break;
+            case ConstraintDeferrability.InitiallyDeferred:
+                builder.Append(" DEFERRABLE INITIALLY DEFERRED");
+                break;
+            case var deferrability:
+                throw new ArgumentOutOfRangeException(nameof(operation), deferrability, null);
         }
     }
 
