@@ -1699,6 +1699,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1727,6 +1728,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         builder.Append(")");
 
         IndexOptions(operation, model, builder);
+        Deferrability(operation, builder);
     }
 
     /// <inheritdoc />
@@ -1780,16 +1782,39 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
             builder.Append(")");
         }
 
-        if (operation.OnUpdate != ReferentialAction.NoAction)
+        // Hand-written migrations set OnUpdate. The model's action is only available as an annotation until Entity Framework Core 12.
+        var onUpdate = operation.OnUpdate != ReferentialAction.NoAction
+            ? operation.OnUpdate
+            : (ReferentialAction?)operation[NpgsqlAnnotationNames.OnUpdateAction] ?? ReferentialAction.NoAction;
+        if (onUpdate != ReferentialAction.NoAction)
         {
             builder.Append(" ON UPDATE ");
-            ForeignKeyAction(operation.OnUpdate, builder);
+            ForeignKeyAction(onUpdate, builder);
         }
 
         if (operation.OnDelete != ReferentialAction.NoAction)
         {
             builder.Append(" ON DELETE ");
             ForeignKeyAction(operation.OnDelete, builder);
+        }
+
+        Deferrability(operation, builder);
+    }
+
+    private static void Deferrability(MigrationOperation operation, MigrationCommandListBuilder builder)
+    {
+        switch (operation[NpgsqlAnnotationNames.Deferrability])
+        {
+            case null or ConstraintDeferrability.NotDeferrable:
+                break;
+            case ConstraintDeferrability.InitiallyImmediate:
+                builder.Append(" DEFERRABLE INITIALLY IMMEDIATE");
+                break;
+            case ConstraintDeferrability.InitiallyDeferred:
+                builder.Append(" DEFERRABLE INITIALLY DEFERRED");
+                break;
+            case var deferrability:
+                throw new ArgumentOutOfRangeException(nameof(operation), deferrability, null);
         }
     }
 
