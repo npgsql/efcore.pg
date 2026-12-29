@@ -126,6 +126,8 @@ public class NpgsqlJsonTypeMapping : NpgsqlTypeMapping
         {
             JsonDocument document => Expression.Call(
                 ParseMethod, Expression.Constant(document.RootElement.ToString()), DefaultJsonDocumentOptions),
+            // Undefined JsonElement.ToString() is empty and is not valid JSON; emit new JsonElement() instead.
+            JsonElement { ValueKind: JsonValueKind.Undefined } => Expression.New(typeof(JsonElement)),
             JsonElement element => Expression.Property(
                 Expression.Call(ParseMethod, Expression.Constant(element.ToString()), DefaultJsonDocumentOptions),
                 nameof(JsonDocument.RootElement)),

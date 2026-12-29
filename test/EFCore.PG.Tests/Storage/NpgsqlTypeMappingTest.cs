@@ -1179,6 +1179,12 @@ public class NpgsqlTypeMappingTest
             CodeLiteral(JsonDocument.Parse(@"{""Name"":""Joe"",""Age"":25}").RootElement));
 
     [Fact]
+    public void GenerateCodeLiteral_returns_default_json_element_literal()
+        => Assert.Equal(
+            "new System.Text.Json.JsonElement()",
+            CodeLiteral(default(JsonElement)));
+
+    [Fact]
     public void ValueComparer_JsonDocument()
     {
         var json = """{"Name":"Joe","Age":25}""";
