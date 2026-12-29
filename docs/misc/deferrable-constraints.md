@@ -57,4 +57,10 @@ PostgreSQL doesn't allow a foreign key to reference a deferrable primary key or 
 
 Changing the deferrability of a constraint drops and re-creates it in the migration. In hand-written migrations, call `HasDeferrability()` on the result of `AddForeignKey()`, `AddPrimaryKey()` and `AddUniqueConstraint()`, or of `table.ForeignKey()`, `table.PrimaryKey()` and `table.UniqueConstraint()` in `CreateTable()`.
 
+PostgreSQL can't alter a table while checks of deferred constraints are pending, so migrations run `SET CONSTRAINTS ALL IMMEDIATE` before altering a table whose data they changed. This doesn't cover data changed with `migrationBuilder.Sql()`, by an `ON UPDATE` action, or by an earlier migration in the same transaction, e.g. if you call `Migrate()` within your own transaction. In those cases, run it yourself after changing the data:
+
+```csharp
+migrationBuilder.Sql("SET CONSTRAINTS ALL IMMEDIATE;");
+```
+
 When scaffolding an existing database, the deferrability of primary keys and foreign keys is reverse engineered. Unique constraints are scaffolded as unique indexes, which can't be deferrable.

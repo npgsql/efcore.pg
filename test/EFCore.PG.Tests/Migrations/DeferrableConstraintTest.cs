@@ -141,6 +141,31 @@ ALTER TABLE "Badges" ADD CONSTRAINT "AK_Badges_Code" UNIQUE ("Code") DEFERRABLE 
     }
 
     [Fact]
+    public void Checks_deferred_constraints_only_before_altering_changed_tables()
+    {
+        using var context = new DeferrableContext(
+            b => b.Entity<Company>().HasAlternateKey(c => c.Code).HasDeferrability(ConstraintDeferrability.InitiallyDeferred));
+
+        var migrationBuilder = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+        migrationBuilder.UpdateData("Companies", keyColumn: "Id", keyValue: 1, column: "Code", value: "B");
+        migrationBuilder.RenameColumn("Old", "Companies", "New");
+        migrationBuilder.CreateTable("Unrelated", table => new { Id = table.Column<int>(type: "integer") });
+        migrationBuilder.UpdateData("Companies", keyColumn: "Id", keyValue: 2, column: "Code", value: "A");
+        migrationBuilder.AddColumn<string>("Name", "Companies", type: "text", nullable: true);
+        migrationBuilder.DeleteData("Companies", keyColumn: "Id", keyValue: 1);
+
+        Assert.Equal(
+            ["UPDATE", "ALTER", "CREATE", "UPDATE", "SET", "ALTER", "DELETE"],
+            context.GetService<IMigrationsSqlGenerator>()
+                .Generate(
+                    migrationBuilder.Operations,
+                    context.GetService<IDesignTimeModel>().Model,
+                    // Scripts without transactions can be run in an external one
+                    MigrationsSqlGenerationOptions.Script | MigrationsSqlGenerationOptions.NoTransactions)
+                .Select(c => c.CommandText.Split(' ')[0]));
+    }
+
+    [Fact]
     public void On_update_action_round_trips()
     {
         using var context = new DeferrableContext(

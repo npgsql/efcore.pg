@@ -25,6 +25,8 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Migrations;
 /// </remarks>
 public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
 {
+    private const string CheckDeferredConstraintsSql = "SET CONSTRAINTS ALL IMMEDIATE;";
+
     private IReadOnlyList<MigrationOperation> _operations = null!;
     private readonly RelationalTypeMapping _stringTypeMapping;
     private readonly IQuerySqlGeneratorFactory _querySqlGeneratorFactory;
@@ -63,7 +65,7 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
 
         try
         {
-            results = base.Generate(operations, model, options);
+            results = base.Generate(AddDeferredConstraintChecks(), model, options);
 
             AddSequenceBumpingForSeeding();
 
@@ -72,6 +74,102 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
         finally
         {
             _operations = null!;
+        }
+
+        // Changing data can leave checks of deferred constraints pending, and PostgreSQL can't alter a table in that state, except to rename
+        // it or its columns, or to change comments. So check the constraints before altering a table whose data was changed.
+        IReadOnlyList<MigrationOperation> AddDeferredConstraintChecks()
+        {
+            var newOperations = new List<MigrationOperation>();
+            var changedTables = new HashSet<(string?, string)>();
+
+            foreach (var operation in operations)
+            {
+                if (operation is InsertDataOperation or UpdateDataOperation)
+                {
+                    var dataOperation = (ITableMigrationOperation)operation;
+                    changedTables.Add((dataOperation.Schema, dataOperation.Table));
+                }
+                else if (operation is DeleteDataOperation deleteOperation)
+                {
+                    AddTablesWithPendingDeletes(deleteOperation);
+                }
+                else if (operation is ITableMigrationOperation tableOperation
+                    and not (RenameTableOperation or RenameColumnOperation)
+                    && changedTables.Contains((tableOperation.Schema, tableOperation.Table))
+                    && HasDeferredConstraints()
+                    && !OnlyChangesComments(operation))
+                {
+                    newOperations.Add(new SqlOperation { Sql = CheckDeferredConstraintsSql });
+                    changedTables.Clear();
+                }
+
+                newOperations.Add(operation);
+            }
+
+            return newOperations;
+
+            // EF deletes data before altering tables, but updates and inserts it afterwards, which can resolve violations caused by the
+            // deletes. So only add the tables that can have pending checks: those referenced by a deferred foreign key, including the
+            // tables the delete cascades to. PostgreSQL only defers NO ACTION; the other actions are performed immediately, but the values
+            // set by SET DEFAULT are checked later. If two foreign keys can be set to NULL or their default, the same row can be updated
+            // twice, which leaves checks of all its deferred foreign keys pending.
+            void AddTablesWithPendingDeletes(DeleteDataOperation operation)
+            {
+                var tables = new List<ITable>();
+                if (model?.GetRelationalModel().FindTable(operation.Table, operation.Schema) is { } deletedTable)
+                {
+                    tables.Add(deletedTable);
+                }
+
+                for (var i = 0; i < tables.Count; i++)
+                {
+                    foreach (var foreignKey in tables[i].ReferencingForeignKeyConstraints)
+                    {
+                        if (foreignKey.OnDeleteAction == ReferentialAction.Cascade && !tables.Contains(foreignKey.Table))
+                        {
+                            tables.Add(foreignKey.Table);
+                        }
+                        else if (foreignKey.OnDeleteAction == ReferentialAction.NoAction && IsInitiallyDeferred(foreignKey))
+                        {
+                            AddChangedTable(tables[i]);
+                        }
+                        else if (UpdatesDependents(foreignKey)
+                            && (foreignKey.OnDeleteAction == ReferentialAction.SetDefault
+                                && foreignKey.Table.ForeignKeyConstraints.Any(
+                                    c => IsInitiallyDeferred(c) && c.Columns.Intersect(foreignKey.Columns).Any())
+                                || foreignKey.Table.ForeignKeyConstraints.Count(UpdatesDependents) > 1
+                                && foreignKey.Table.ForeignKeyConstraints.Any(IsInitiallyDeferred)))
+                        {
+                            AddChangedTable(foreignKey.Table);
+                        }
+                    }
+                }
+
+                void AddChangedTable(ITable table)
+                {
+                    changedTables.Add((table.Schema, table.Name));
+
+                    // EF drops columns before renaming their table, so those operations still have the old name
+                    foreach (var rename in operations.OfType<RenameTableOperation>()
+                                 .Where(r => r.NewName == table.Name && r.NewSchema == table.Schema))
+                    {
+                        changedTables.Add((rename.Schema, rename.Name));
+                    }
+                }
+
+                static bool UpdatesDependents(IForeignKeyConstraint foreignKey)
+                    => foreignKey.OnDeleteAction is ReferentialAction.SetNull or ReferentialAction.SetDefault;
+            }
+
+            bool HasDeferredConstraints()
+                => model?.GetRelationalModel().Tables
+                    .SelectMany(t => t.ForeignKeyConstraints.Concat<IAnnotatable>(t.UniqueConstraints))
+                    .Any(IsInitiallyDeferred) == true;
+
+            bool OnlyChangesComments(MigrationOperation operation)
+                => operation is AlterTableOperation or AlterColumnOperation
+                    && !base.Generate([operation], model, options).Any(c => c.CommandText.Contains("ALTER TABLE"));
         }
 
         void AddSequenceBumpingForSeeding()
@@ -506,6 +604,17 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
                     defaultValueSql = typeMapping.GenerateSqlLiteral(operation.DefaultValue);
                 }
 
+                // As in AddDeferredConstraintChecks, the table can't be altered while checks of its foreign keys are pending. Updating another
+                // column also leaves them pending if the transaction already updated the row, e.g. to make two columns required. If there
+                // was nothing to update, keep the checks deferred, since a later statement can still resolve violations.
+                var hasDeferredForeignKey = column?.Table.ForeignKeyConstraints.Any(IsInitiallyDeferred) == true;
+
+                if (hasDeferredForeignKey)
+                {
+                    // Idempotent scripts wrap this in another block, which uses $EF$
+                    builder.AppendLine("DO $UPDATE$").AppendLine("BEGIN");
+                }
+
                 builder
                     .Append("UPDATE ")
                     .Append(Dependencies.SqlGenerationHelper.DelimitIdentifier(operation.Table, operation.Schema))
@@ -517,6 +626,11 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
                     .Append(Dependencies.SqlGenerationHelper.DelimitIdentifier(operation.Name))
                     .Append(" IS NULL")
                     .AppendLine(Dependencies.SqlGenerationHelper.StatementTerminator);
+
+                if (hasDeferredForeignKey)
+                {
+                    builder.AppendLine($"IF FOUND THEN {CheckDeferredConstraintsSql} END IF;").AppendLine("END $UPDATE$;");
+                }
             }
 
             builder
@@ -1800,6 +1914,9 @@ public class NpgsqlMigrationsSqlGenerator : MigrationsSqlGenerator
 
         Deferrability(operation, builder);
     }
+
+    private static bool IsInitiallyDeferred(IAnnotatable constraint)
+        => constraint[NpgsqlAnnotationNames.Deferrability] is ConstraintDeferrability.InitiallyDeferred;
 
     private static void Deferrability(MigrationOperation operation, MigrationCommandListBuilder builder)
     {
