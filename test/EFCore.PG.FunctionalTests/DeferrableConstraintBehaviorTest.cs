@@ -1,6 +1,6 @@
 namespace Microsoft.EntityFrameworkCore;
 
-// Checks that PostgreSQL checks the generated constraints at the time their deferrability specifies. Each test runs in a transaction
+// Checks that PostgreSQL checks the generated constraints at the time their deferrability specifies. Most tests run in a transaction
 // that is rolled back; SET CONSTRAINTS ALL IMMEDIATE checks deferred constraints like a commit would.
 public class DeferrableConstraintBehaviorTest : IClassFixture<DeferrableConstraintBehaviorTest.DeferrableConstraintFixture>
 {
@@ -70,6 +70,22 @@ public class DeferrableConstraintBehaviorTest : IClassFixture<DeferrableConstrai
                     PostgresErrorCodes.UniqueViolation,
                     () => context.Database.ExecuteSqlRawAsync("""INSERT INTO "Badges" ("Number") VALUES (1)"""));
             });
+
+    [ConditionalTheory]
+    [InlineData(1, true)]
+    [InlineData(2, true)] // EF starts a transaction, so the constraint is only checked when it's committed
+    [InlineData(2, false)]
+    public async Task SaveChanges_wraps_violation_of_initially_deferred_foreign_key(int rows, bool async)
+    {
+        await using var context = CreateContext();
+        context.DeferredChildren.AddRange(Enumerable.Range(1, rows).Select(i => new DeferredChild { Id = i, ParentId = 99 }));
+
+        var exception = async
+            ? await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync())
+            : Assert.Throws<DbUpdateException>(() => context.SaveChanges());
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(exception.InnerException).SqlState);
+        Assert.Equal(rows, exception.Entries.Count);
+    }
 
     private static Task CheckConstraintsAsync(DeferrableConstraintContext context)
         => context.Database.ExecuteSqlRawAsync("SET CONSTRAINTS ALL IMMEDIATE");

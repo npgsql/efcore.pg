@@ -41,6 +41,8 @@ await using var transaction = await context.Database.BeginTransactionAsync();
 await context.Database.ExecuteSqlRawAsync("""SET CONSTRAINTS "FK_Employees_Companies_CompanyId" DEFERRED""");
 ```
 
+If a deferred constraint is violated, `SaveChanges()` throws a `DbUpdateException` as usual. But if you start the transaction yourself, the constraint is only checked when you commit it, and `Commit()` throws a `PostgresException`.
+
 ## Primary and alternate keys
 
 ```csharp

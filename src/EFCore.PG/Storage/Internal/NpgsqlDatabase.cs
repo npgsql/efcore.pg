@@ -32,6 +32,12 @@ public class NpgsqlDatabase(
             // Store failures abort the transaction and cannot be suppressed.
             throw exception;
         }
+        catch (PostgresException ex) when (IsIntegrityConstraintViolation(ex))
+        {
+#pragma warning disable EF1001 // Internal EF Core API usage.
+            throw new DbUpdateException(RelationalStrings.UpdateStoreException, ex, entries.ToArray());
+#pragma warning restore EF1001
+        }
     }
 
     /// <inheritdoc />
@@ -53,7 +59,17 @@ public class NpgsqlDatabase(
             // Store failures abort the transaction and cannot be suppressed.
             throw exception;
         }
+        catch (PostgresException ex) when (IsIntegrityConstraintViolation(ex))
+        {
+#pragma warning disable EF1001 // Internal EF Core API usage.
+            throw new DbUpdateException(RelationalStrings.UpdateStoreException, ex, entries.ToArray());
+#pragma warning restore EF1001
+        }
     }
+
+    // Deferred constraints are checked when the transaction is committed, and EF only wraps exceptions thrown by the commands before that.
+    private static bool IsIntegrityConstraintViolation(PostgresException exception)
+        => exception.SqlState.StartsWith("23", StringComparison.Ordinal);
 
     private static DbUpdateConcurrencyException? CreateConcurrencyException(Exception exception, IList<IUpdateEntry> entries)
     {
