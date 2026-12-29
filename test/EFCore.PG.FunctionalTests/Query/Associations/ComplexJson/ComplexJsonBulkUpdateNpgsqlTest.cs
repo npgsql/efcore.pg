@@ -403,6 +403,64 @@ WHERE (r."OptionalAssociate") IS NOT NULL
 
     #endregion Multiple updates
 
+    [Fact]
+    public async Task Update_property_inside_associate_to_null()
+    {
+        // #4209
+        await using var context = Fixture.CreateContext();
+        var originals = await context.Set<RootEntity>()
+            .AsNoTracking()
+            .Select(e => new { e.Id, e.RequiredAssociate.String })
+            .ToListAsync();
+
+        try
+        {
+            Fixture.TestSqlLoggerFactory.Clear();
+            await context.Set<RootEntity>()
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RequiredAssociate.String, (string?)null));
+
+            AssertSql(
+                """
+UPDATE "RootEntity" AS r
+SET "RequiredAssociate" = jsonb_set_lax(r."RequiredAssociate", '{String}', to_jsonb(NULL::text))
+""");
+
+            Assert.All(
+                await context.Set<RootEntity>().AsNoTracking().ToListAsync(),
+                e => Assert.Null(e.RequiredAssociate.String));
+
+            string? value = null;
+            Fixture.TestSqlLoggerFactory.Clear();
+            await context.Set<RootEntity>()
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RequiredAssociate.String, value));
+
+            AssertSql(
+                """
+UPDATE "RootEntity" AS r
+SET "RequiredAssociate" = jsonb_set_lax(r."RequiredAssociate", '{String}', to_jsonb(NULL::text))
+""");
+
+            Fixture.TestSqlLoggerFactory.Clear();
+            await context.Set<RootEntity>()
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.RequiredAssociate.String, e => EF.Constant((string?)null)));
+
+            AssertSql(
+                """
+UPDATE "RootEntity" AS r
+SET "RequiredAssociate" = jsonb_set_lax(r."RequiredAssociate", '{String}', to_jsonb(NULL::text))
+""");
+        }
+        finally
+        {
+            foreach (var original in originals)
+            {
+                await context.Set<RootEntity>()
+                    .Where(e => e.Id == original.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.RequiredAssociate.String, original.String));
+            }
+        }
+    }
+
     [ConditionalFact]
     public virtual void Check_all_tests_overridden()
         => TestHelpers.AssertAllMethodsOverridden(GetType());
