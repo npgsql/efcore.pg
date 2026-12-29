@@ -34,5 +34,8 @@ public class NpgsqlPeriodConvention(
 
     /// <inheritdoc />
     protected override DeleteBehavior GetTargetDeleteBehavior(IConventionForeignKey foreignKey)
-        => foreignKey.GetPeriod() == true ? DeleteBehavior.NoAction : base.GetTargetDeleteBehavior(foreignKey);
+        // EF only allows Cascade for ownerships, so model validation rejects PERIOD for them
+        => foreignKey.GetPeriod() == true && !foreignKey.IsOwnership
+            ? DeleteBehavior.NoAction
+            : base.GetTargetDeleteBehavior(foreignKey);
 }

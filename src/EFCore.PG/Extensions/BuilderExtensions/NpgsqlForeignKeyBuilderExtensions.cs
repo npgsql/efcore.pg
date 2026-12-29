@@ -108,6 +108,7 @@ public static class NpgsqlForeignKeyBuilderExtensions
     /// <param name="ownershipBuilder">The builder being used to configure the relationship.</param>
     /// <param name="withPeriod">A value indicating whether to use PERIOD.</param>
     /// <returns>The same builder instance so that multiple calls can be chained.</returns>
+    [Obsolete("PostgreSQL doesn't support PERIOD foreign keys with ON DELETE CASCADE, which EF Core requires for ownerships. Configure a regular relationship instead.")]
     public static OwnershipBuilder WithPeriod(
         this OwnershipBuilder ownershipBuilder,
         bool withPeriod = true)
@@ -132,6 +133,7 @@ public static class NpgsqlForeignKeyBuilderExtensions
     /// <typeparam name="TEntity">The entity type on one end of the relationship.</typeparam>
     /// <typeparam name="TDependentEntity">The entity type on the other end of the relationship.</typeparam>
     /// <returns>The same builder instance so that multiple calls can be chained.</returns>
+    [Obsolete("PostgreSQL doesn't support PERIOD foreign keys with ON DELETE CASCADE, which EF Core requires for ownerships. Configure a regular relationship instead.")]
     public static OwnershipBuilder<TEntity, TDependentEntity> WithPeriod<TEntity, TDependentEntity>(
         this OwnershipBuilder<TEntity, TDependentEntity> ownershipBuilder,
         bool withPeriod = true)

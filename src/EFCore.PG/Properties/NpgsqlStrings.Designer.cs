@@ -250,6 +250,14 @@ namespace Npgsql.EntityFrameworkCore.PostgreSQL.Internal
                 foreignKeyName, entityType, deleteBehavior);
 
         /// <summary>
+        ///     PERIOD can't be used on foreign key '{foreignKeyName}' in entity type '{entityType}', since it's an ownership. EF Core requires ownerships to use the delete behavior 'Cascade', but PostgreSQL doesn't support ON DELETE actions for temporal foreign keys. Configure a regular relationship instead.
+        /// </summary>
+        public static string PeriodUnsupportedOnOwnership(object? foreignKeyName, object? entityType)
+            => string.Format(
+                GetString("PeriodUnsupportedOnOwnership", nameof(foreignKeyName), nameof(entityType)),
+                foreignKeyName, entityType);
+
+        /// <summary>
         ///     WITHOUT OVERLAPS on {keyOrIndexName} in entity type '{entityType}' requires PostgreSQL 18.0 or later. If you're targeting an older version, remove the `WithoutOverlaps()` configuration call. Otherwise, set PostgreSQL compatibility mode by calling 'optionsBuilder.UseNpgsql(..., o => o.SetPostgresVersion(18, 0))' in your model's OnConfiguring.
         /// </summary>
         public static string WithoutOverlapsRequiresPostgres18(object? keyOrIndexName, object? entityType)

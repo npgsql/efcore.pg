@@ -156,6 +156,27 @@ public class NpgsqlModelValidatorTest
     }
 
     [ConditionalFact]
+    public void Throws_for_Period_on_ownership()
+    {
+        var modelBuilder = CreateConventionModelBuilder(
+            o => o.UseNpgsql("Host=localhost", npgsqlOptions => npgsqlOptions.SetPostgresVersion(18, 0)));
+
+        modelBuilder.Entity<OwnerWithRangePeriod>().HasKey(e => new { e.Id, e.Period }).WithoutOverlaps();
+        modelBuilder.Entity<OwnerWithRangePeriod>().OwnsMany(
+            e => e.Dependents, b =>
+            {
+                b.ToTable("Dependents").HasKey(e => e.Id);
+#pragma warning disable CS0618 // WithPeriod is obsolete for ownerships
+                b.WithOwner().HasForeignKey(e => new { e.PrincipalId, e.Period }).WithPeriod();
+#pragma warning restore CS0618
+            });
+
+        VerifyError(
+            "PERIOD can't be used on foreign key '{'PrincipalId', 'Period'}' in entity type 'DependentWithRangePeriod', since it's an ownership.",
+            modelBuilder);
+    }
+
+    [ConditionalFact]
     public void Period_foreign_key_keeps_NoAction_by_convention()
     {
         var modelBuilder = CreateConventionModelBuilder(
@@ -233,6 +254,11 @@ public class NpgsqlModelValidatorTest
     }
 
     private class DerivedPrincipalWithRangePeriod : PrincipalWithRangePeriod;
+
+    private class OwnerWithRangePeriod : PrincipalWithRangePeriod
+    {
+        public List<DependentWithRangePeriod> Dependents { get; set; }
+    }
 
     private abstract class AbstractWithRangePeriod
     {

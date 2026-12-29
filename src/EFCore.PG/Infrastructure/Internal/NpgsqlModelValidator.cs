@@ -391,7 +391,9 @@ public class NpgsqlModelValidator(
                             && foreignKey.GetConstraintName(table, principalTable) is not null)))
         {
             throw new InvalidOperationException(
-                NpgsqlStrings.PeriodUnsupportedDeleteBehavior(fkName, entityType.DisplayName(), foreignKey.DeleteBehavior));
+                foreignKey.IsOwnership
+                    ? NpgsqlStrings.PeriodUnsupportedOnOwnership(fkName, entityType.DisplayName())
+                    : NpgsqlStrings.PeriodUnsupportedDeleteBehavior(fkName, entityType.DisplayName(), foreignKey.DeleteBehavior));
         }
     }
 }
