@@ -246,6 +246,12 @@ public class NpgsqlAnnotationProvider : RelationalAnnotationProvider
         {
             yield return new Annotation(NpgsqlAnnotationNames.WithoutOverlaps, true);
         }
+
+        if (modelKey.GetDeferrability(StoreObjectIdentifier.Table(constraint.Table.Name, constraint.Table.Schema)) is var deferrability
+            and not ConstraintDeferrability.NotDeferrable)
+        {
+            yield return new Annotation(NpgsqlAnnotationNames.Deferrability, deferrability);
+        }
     }
 
     /// <summary>
@@ -267,6 +273,16 @@ public class NpgsqlAnnotationProvider : RelationalAnnotationProvider
         if (modelForeignKey.GetPeriod() == true)
         {
             yield return new Annotation(NpgsqlAnnotationNames.Period, true);
+        }
+
+        if (modelForeignKey.GetDeferrability() is var deferrability and not ConstraintDeferrability.NotDeferrable)
+        {
+            yield return new Annotation(NpgsqlAnnotationNames.Deferrability, deferrability);
+        }
+
+        if (modelForeignKey.GetOnUpdateAction() is var onUpdateAction and not ReferentialAction.NoAction)
+        {
+            yield return new Annotation(NpgsqlAnnotationNames.OnUpdateAction, onUpdateAction);
         }
     }
 
