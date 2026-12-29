@@ -25,6 +25,15 @@ public class NpgsqlSharedTableConvention : SharedTableConvention
             && index.AreCompatibleForNpgsql(duplicateIndex, storeObject, shouldThrow: false);
 
     /// <inheritdoc />
+    protected override bool AreCompatible(
+        IReadOnlyForeignKey foreignKey,
+        IReadOnlyForeignKey duplicateForeignKey,
+        in StoreObjectIdentifier storeObject)
+        => base.AreCompatible(foreignKey, duplicateForeignKey, storeObject)
+            && foreignKey.GetDeferrability() == duplicateForeignKey.GetDeferrability()
+            && foreignKey.GetOnUpdateAction() == duplicateForeignKey.GetOnUpdateAction();
+
+    /// <inheritdoc />
     protected override bool KeysUniqueAcrossTables
         => true;
 
