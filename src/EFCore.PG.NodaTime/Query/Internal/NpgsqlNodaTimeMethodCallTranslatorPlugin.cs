@@ -199,13 +199,17 @@ public class NpgsqlNodaTimeMethodCallTranslator(
         => method.Name switch
         {
             // We get here with the expression localDateTime.InZoneLeniently(DateTimeZoneProviders.Tzdb["Europe/Berlin"]).ToInstant()
+            // or instant.InZone(DateTimeZoneProviders.Tzdb["Europe/Berlin"]).ToInstant().
+            // Instant.InZone().ToInstant() is the identity: the operand is already an Instant (timestamptz).
             nameof(ZonedDateTime.ToInstant) when method.DeclaringType == typeof(ZonedDateTime)
                 => instance is PendingZonedDateTimeExpression pendingZonedDateTime
-                    ? _sqlExpressionFactory.AtTimeZone(
-                        pendingZonedDateTime.Operand,
-                        pendingZonedDateTime.TimeZoneId,
-                        typeof(Instant),
-                        _typeMappingSource.FindMapping(typeof(Instant)))
+                    ? pendingZonedDateTime.Operand.Type == typeof(Instant)
+                        ? pendingZonedDateTime.Operand
+                        : _sqlExpressionFactory.AtTimeZone(
+                            pendingZonedDateTime.Operand,
+                            pendingZonedDateTime.TimeZoneId,
+                            typeof(Instant),
+                            _typeMappingSource.FindMapping(typeof(Instant)))
                     // Otherwise, ZonedDateTime -> ToInstant is a no-op (different types in .NET but both mapped to timestamptz in PG)
                     : instance,
 

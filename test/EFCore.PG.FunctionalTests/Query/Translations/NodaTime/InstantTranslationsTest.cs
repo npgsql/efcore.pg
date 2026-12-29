@@ -112,6 +112,66 @@ FROM "NodaTimeTypes" AS n
 """);
     }
 
+    [ConditionalTheory] // #4146
+    [MemberData(nameof(IsAsyncData))]
+    public async Task InZone_ToInstant(bool async)
+    {
+        await AssertQuery(
+            async,
+            ss => ss.Set<NodaTimeTypes>().Where(
+                t => t.Instant.InZone(DateTimeZoneProviders.Tzdb["Europe/Berlin"]).ToInstant()
+                    == new ZonedDateTime(new LocalDateTime(2018, 4, 20, 10, 31, 33, 666), DateTimeZone.Utc, Offset.Zero)
+                        .ToInstant()));
+
+        AssertSql(
+            """
+@ToInstant='2018-04-20T10:31:33Z' (DbType = DateTime)
+
+SELECT n."Id", n."DateInterval", n."Duration", n."Instant", n."InstantRange", n."Interval", n."LocalDate", n."LocalDate2", n."LocalDateRange", n."LocalDateTime", n."LocalTime", n."Long", n."OffsetTime", n."Period", n."TimeZoneId", n."ZonedDateTime"
+FROM "NodaTimeTypes" AS n
+WHERE n."Instant" = @ToInstant
+""");
+    }
+
+    [ConditionalTheory] // #4146
+    [MemberData(nameof(IsAsyncData))]
+    public async Task InZone_ToInstant_projection(bool async)
+    {
+        await AssertQuery(
+            async,
+            ss => ss.Set<NodaTimeTypes>().Select(
+                t => t.Instant.InZone(DateTimeZoneProviders.Tzdb["Europe/Berlin"]).ToInstant()));
+
+        AssertSql(
+            """
+SELECT n."Instant"
+FROM "NodaTimeTypes" AS n
+""");
+    }
+
+    [ConditionalTheory] // #4146
+    [MemberData(nameof(IsAsyncData))]
+    public async Task InZone_parameter_ToInstant(bool async)
+    {
+        var timeZone = DateTimeZoneProviders.Tzdb["Europe/Berlin"];
+
+        await AssertQuery(
+            async,
+            ss => ss.Set<NodaTimeTypes>().Where(
+                t => t.Instant.InZone(timeZone).ToInstant()
+                    == new ZonedDateTime(new LocalDateTime(2018, 4, 20, 10, 31, 33, 666), DateTimeZone.Utc, Offset.Zero)
+                        .ToInstant()));
+
+        AssertSql(
+            """
+@ToInstant='2018-04-20T10:31:33Z' (DbType = DateTime)
+
+SELECT n."Id", n."DateInterval", n."Duration", n."Instant", n."InstantRange", n."Interval", n."LocalDate", n."LocalDate2", n."LocalDateRange", n."LocalDateTime", n."LocalTime", n."Long", n."OffsetTime", n."Period", n."TimeZoneId", n."ZonedDateTime"
+FROM "NodaTimeTypes" AS n
+WHERE n."Instant" = @ToInstant
+""");
+    }
+
     [ConditionalTheory]
     [MemberData(nameof(IsAsyncData))]
     public async Task InZone_parameter_LocalDateTime(bool async)
