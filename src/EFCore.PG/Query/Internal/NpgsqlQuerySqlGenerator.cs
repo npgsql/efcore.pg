@@ -185,6 +185,46 @@ public class NpgsqlQuerySqlGenerator : QuerySqlGenerator
     ///     any release. You should only use it directly in your code with extreme caution and knowing that
     ///     doing so can result in application failures when updating to a new Entity Framework Core release.
     /// </summary>
+    protected override Expression VisitSqlFunction(SqlFunctionExpression sqlFunctionExpression)
+    {
+        // to_jsonb/to_json are polymorphic. A null ExecuteUpdate value is parameterized during translation and later
+        // inlined as untyped NULL, producing to_jsonb(NULL), which PostgreSQL rejects with
+        // "could not determine polymorphic type because input has type unknown". Emit a typed NULL instead. #4209
+        if (sqlFunctionExpression is
+            {
+                Name: "to_jsonb" or "to_json",
+                Arguments: [SqlConstantExpression { Value: null or DBNull } nullArgument]
+            })
+        {
+            if (nullArgument.TypeMapping is { } typeMapping)
+            {
+                var storeType = typeMapping.StoreType switch
+                {
+                    "integer" => "int",
+                    "timestamp with time zone" => "timestamptz",
+                    "timestamp without time zone" => "timestamp",
+                    var s => s
+                };
+
+                Sql.Append(sqlFunctionExpression.Name).Append("(NULL::").Append(storeType).Append(")");
+            }
+            else
+            {
+                Sql.Append("'null'::").Append(sqlFunctionExpression.Name == "to_json" ? "json" : "jsonb");
+            }
+
+            return sqlFunctionExpression;
+        }
+
+        return base.VisitSqlFunction(sqlFunctionExpression);
+    }
+
+    /// <summary>
+    ///     This is an internal API that supports the Entity Framework Core infrastructure and not subject to
+    ///     the same compatibility standards as public APIs. It may be changed or removed without notice in
+    ///     any release. You should only use it directly in your code with extreme caution and knowing that
+    ///     doing so can result in application failures when updating to a new Entity Framework Core release.
+    /// </summary>
     protected override Expression VisitCrossApply(CrossApplyExpression crossApplyExpression)
     {
         Sql.Append("JOIN LATERAL ");

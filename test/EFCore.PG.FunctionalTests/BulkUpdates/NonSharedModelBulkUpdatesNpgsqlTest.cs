@@ -290,6 +290,85 @@ SET "ComplexThing_Prop1" = @complex_type_p_Prop1,
 """);
     }
 
+    [Fact]
+    public async Task Update_json_scalar_properties_to_null()
+    {
+        // #4209
+        var contextFactory = await InitializeNonSharedTest<DbContext>(
+            onModelCreating: mb => mb.Entity<JsonNullUpdateBlog>().ComplexProperty(b => b.Details).ToJson(),
+            seed: async context =>
+            {
+                context.Add(
+                    new JsonNullUpdateBlog
+                    {
+                        Title = "title",
+                        Details = new JsonNullUpdateBlogDetails { Note = "note", Rating = 5 }
+                    });
+                await context.SaveChangesAsync();
+            });
+
+        await using var context = contextFactory.CreateDbContext();
+        var blogs = context.Set<JsonNullUpdateBlog>().AsNoTracking();
+
+        TestSqlLoggerFactory.Clear();
+        await blogs.ExecuteUpdateAsync(s => s.SetProperty(b => b.Details.Note, (string?)null));
+
+        AssertSql(
+            """
+UPDATE "JsonNullUpdateBlog" AS j
+SET "Details" = jsonb_set_lax(j."Details", '{Note}', to_jsonb(NULL::text))
+""");
+
+        var blog = await blogs.SingleAsync();
+        Assert.Null(blog.Details.Note);
+        Assert.Equal(5, blog.Details.Rating);
+
+        string? note = null;
+        TestSqlLoggerFactory.Clear();
+        await blogs.ExecuteUpdateAsync(s => s.SetProperty(b => b.Details.Note, note));
+
+        AssertSql(
+            """
+UPDATE "JsonNullUpdateBlog" AS j
+SET "Details" = jsonb_set_lax(j."Details", '{Note}', to_jsonb(NULL::text))
+""");
+
+        TestSqlLoggerFactory.Clear();
+        await blogs.ExecuteUpdateAsync(s => s.SetProperty(b => b.Details.Note, b => EF.Constant((string?)null)));
+
+        AssertSql(
+            """
+UPDATE "JsonNullUpdateBlog" AS j
+SET "Details" = jsonb_set_lax(j."Details", '{Note}', to_jsonb(NULL::text))
+""");
+
+        TestSqlLoggerFactory.Clear();
+        await blogs.ExecuteUpdateAsync(s => s.SetProperty(b => b.Details.Rating, (int?)null));
+
+        AssertSql(
+            """
+UPDATE "JsonNullUpdateBlog" AS j
+SET "Details" = jsonb_set_lax(j."Details", '{Rating}', to_jsonb(NULL::int))
+""");
+
+        blog = await blogs.SingleAsync();
+        Assert.Null(blog.Details.Note);
+        Assert.Null(blog.Details.Rating);
+    }
+
+    private class JsonNullUpdateBlog
+    {
+        public int Id { get; set; }
+        public string? Title { get; set; }
+        public required JsonNullUpdateBlogDetails Details { get; set; }
+    }
+
+    private class JsonNullUpdateBlogDetails
+    {
+        public string? Note { get; set; }
+        public int? Rating { get; set; }
+    }
+
     private void AssertSql(params string[] expected)
         => TestSqlLoggerFactory.AssertBaseline(expected);
 
