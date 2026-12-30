@@ -378,5 +378,22 @@ public class NpgsqlModelValidator(
                     lastProperty.Name,
                     lastProperty.ClrType.ShortDisplayName()));
         }
+
+        // Check that the delete behavior doesn't generate an ON DELETE action. Relationships without a constraint, e.g. from a view or to
+        // a TPC base type, aren't affected. With TPC, the constraint of an abstract dependent is on the derived types' tables. With TPT, the
+        // constraint can reference the table of the principal's base type, if that declares the principal key.
+        if (foreignKey.DeleteBehavior
+                is DeleteBehavior.Cascade or DeleteBehavior.SetNull or DeleteBehavior.SetDefault or DeleteBehavior.Restrict
+            && entityType.GetDerivedTypesInclusive().Any(
+                t => StoreObjectIdentifier.Create(t, StoreObjectType.Table) is { } table
+                    && foreignKey.PrincipalEntityType.GetAllBaseTypesInclusive().Any(
+                        p => StoreObjectIdentifier.Create(p, StoreObjectType.Table) is { } principalTable
+                            && foreignKey.GetConstraintName(table, principalTable) is not null)))
+        {
+            throw new InvalidOperationException(
+                foreignKey.IsOwnership
+                    ? NpgsqlStrings.PeriodUnsupportedOnOwnership(fkName, entityType.DisplayName())
+                    : NpgsqlStrings.PeriodUnsupportedDeleteBehavior(fkName, entityType.DisplayName(), foreignKey.DeleteBehavior));
+        }
     }
 }
