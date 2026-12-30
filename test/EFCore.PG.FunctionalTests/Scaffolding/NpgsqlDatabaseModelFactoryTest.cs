@@ -690,6 +690,80 @@ DROP TABLE "FirstDependent";
 DROP TABLE "PrincipalTable";
 """);
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("NOT DEFERRABLE", null)]
+    [InlineData("DEFERRABLE INITIALLY IMMEDIATE", ConstraintDeferrability.InitiallyImmediate)]
+    [InlineData("DEFERRABLE INITIALLY DEFERRED", ConstraintDeferrability.InitiallyDeferred)]
+    [InlineData("deferrable initially deferred", ConstraintDeferrability.InitiallyDeferred)]
+    [InlineData("DEFERRABLE", ConstraintDeferrability.InitiallyImmediate)]
+    [InlineData("INITIALLY DEFERRED", ConstraintDeferrability.InitiallyDeferred)]
+    public void Create_deferrable_constraints(string clause, ConstraintDeferrability? expected)
+        => Test(
+            $"""
+CREATE TABLE "DeferrablePrincipal" (
+    "Id" int CONSTRAINT "PK_DeferrablePrincipal" PRIMARY KEY {clause}
+);
+
+CREATE TABLE "NonDeferrablePrincipal" (
+    "Id" int PRIMARY KEY
+);
+
+CREATE TABLE "DeferrableDependent" (
+    "Id" int PRIMARY KEY,
+    "PrincipalId" int CONSTRAINT "FK_DeferrableDependent" REFERENCES "NonDeferrablePrincipal" {clause}
+);
+""",
+            [],
+            [],
+            dbModel =>
+            {
+                Assert.Equal(
+                    expected,
+                    dbModel.Tables.Single(t => t.Name == "DeferrablePrincipal").PrimaryKey![NpgsqlAnnotationNames.Deferrability]);
+                Assert.Equal(
+                    expected,
+                    Assert.Single(dbModel.Tables.Single(t => t.Name == "DeferrableDependent").ForeignKeys)[
+                        NpgsqlAnnotationNames.Deferrability]);
+            },
+            """
+DROP TABLE "DeferrableDependent";
+DROP TABLE "NonDeferrablePrincipal";
+DROP TABLE "DeferrablePrincipal";
+""");
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData("ON UPDATE NO ACTION", null)]
+    [InlineData("ON UPDATE RESTRICT", ReferentialAction.Restrict)]
+    [InlineData("ON UPDATE CASCADE", ReferentialAction.Cascade)]
+    [InlineData("ON UPDATE SET NULL", ReferentialAction.SetNull)]
+    [InlineData("ON UPDATE SET DEFAULT", ReferentialAction.SetDefault)]
+    public void Create_foreign_key_with_on_update_action(string clause, ReferentialAction? expected)
+        => Test(
+            $"""
+CREATE TABLE "OnUpdatePrincipal" (
+    "Id" int PRIMARY KEY
+);
+
+CREATE TABLE "OnUpdateDependent" (
+    "Id" int PRIMARY KEY,
+    "PrincipalId" int CONSTRAINT "FK_OnUpdateDependent" REFERENCES "OnUpdatePrincipal" {clause} ON DELETE SET NULL
+);
+""",
+            [],
+            [],
+            dbModel =>
+            {
+                var foreignKey = Assert.Single(dbModel.Tables.Single(t => t.Name == "OnUpdateDependent").ForeignKeys);
+                Assert.Equal(expected, foreignKey[NpgsqlAnnotationNames.OnUpdateAction]);
+                Assert.Equal(ReferentialAction.SetNull, foreignKey.OnDelete);
+            },
+            """
+DROP TABLE "OnUpdateDependent";
+DROP TABLE "OnUpdatePrincipal";
+""");
+
     #endregion
 
     #region ColumnFacets
